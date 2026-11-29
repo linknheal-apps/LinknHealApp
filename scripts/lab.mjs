@@ -1,0 +1,298 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
+const EXPECTED_IDS = ['CTL-01'];
+const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+
+function outputLine(message) {
+  process.stdout.write(`${message}\n`);
+}
+
+function run(command, args, options = {}) {
+  return spawnSync(command, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: options.timeout ?? 30_000,
+    env: options.env ?? process.env,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
+
+function safeText(value, dbUrl) {
+  let result = String(value ?? '');
+  if (dbUrl) {
+    result = result.split(dbUrl).join('<database-url-redacted>');
+    try {
+      const password = new URL(dbUrl).password;
+      if (password) result = result.split(decodeURIComponent(password)).join('<redacted>');
+    } catch {
+      // The URL has already been rejected or will be reported as an infrastructure issue.
+    }
+  }
+  return result.trim();
+}
+
+function parseArgs(args) {
+  let lintOnly = false;
+  let lintDir = LAB_DIR;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--lint-only') lintOnly = true;
+    else if (args[i] === '--lint-dir' && args[i + 1]) lintDir = path.resolve(args[++i]);
+    else throw new Error(`Unknown or incomplete argument: ${args[i]}`);
+  }
+  return { lintOnly, lintDir };
+}
+
+function sqlFiles(directory) {
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => path.join(directory, name));
+}
+
+function lint(directory) {
+  const files = sqlFiles(directory);
+  const failures = [];
+  const forbidden = /\b(pass\s*\(|ok\s*\(\s*true\b|skip\s*\(|todo\s*\(|todo_skip\s*\()/i;
+  const plan = /\bselect\s+plan\s*\(\s*(\d+)\s*\)/i;
+  const authenticate = /tests\s*\.\s*authenticate\s*\(/i;
+
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    const label = path.relative(ROOT, file) || file;
+    if (forbidden.test(source)) failures.push(`${label}: forbidden vacuity assertion`);
+    const planned = source.match(plan);
+    if (!planned || Number(planned[1]) < 1) failures.push(`${label}: missing select plan(N) with N >= 1`);
+    if (!authenticate.test(source)) failures.push(`${label}: missing tests.authenticate(`);
+  }
+
+  if (failures.length) {
+    for (const failure of failures) outputLine(`FAIL: ${failure}`);
+    return { files, failures, ok: false };
+  }
+  outputLine(`LINT OK: ${files.length} SQL file(s)`);
+  return { files, failures, ok: true };
+}
+
+function migrationHash() {
+  const directory = path.join(ROOT, 'supabase', 'migrations');
+  if (!fs.existsSync(directory)) return null;
+  const hash = crypto.createHash('sha256');
+  for (const name of fs.readdirSync(directory).sort()) {
+    hash.update(name).update(fs.readFileSync(path.join(directory, name)));
+  }
+  return hash.digest('hex');
+}
+
+function gitValue(args, fallback) {
+  const result = run('git', args);
+  return result.status === 0 ? result.stdout.trim() : fallback;
+}
+
+function versions() {
+  const node = process.version;
+  const psqlResult = run('psql', ['--version']);
+  const psql = psqlResult.status === 0
+    ? psqlResult.stdout.trim()
+    : psqlResult.error?.code === 'ENOENT' ? 'unavailable' : safeText(psqlResult.stderr || psqlResult.error?.message, null);
+  let supabase = 'not checked outside CI';
+  if (process.env.CI === 'true') {
+    const supabaseResult = run('supabase', ['--version']);
+    supabase = supabaseResult.status === 0
+      ? (supabaseResult.stdout || supabaseResult.stderr).trim()
+      : supabaseResult.error?.code === 'ENOENT' ? 'unavailable' : safeText(supabaseResult.stderr || supabaseResult.error?.message, null);
+  }
+  return `node: ${node}\npsql: ${psql}\nsupabase: ${supabase}\n`;
+}
+
+function evidenceContext() {
+  const runAt = new Date().toISOString();
+  const stamp = runAt.replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const gitSha = gitValue(['rev-parse', '--short', 'HEAD'], 'unknown');
+  const evidenceDir = path.join(ROOT, 'evidence', `${stamp}-${gitSha}`);
+  fs.mkdirSync(path.join(evidenceDir, 'tap'), { recursive: true });
+
+  const status = gitValue(['status', '--short'], 'git status unavailable');
+  const diffStat = gitValue(['diff', '--stat'], 'git diff unavailable');
+  const dirty = status.length > 0;
+  fs.writeFileSync(path.join(evidenceDir, 'versions.txt'), versions(), 'utf8');
+  fs.writeFileSync(path.join(evidenceDir, 'git-status.txt'), `git status --short\n${status}\n\ngit diff --stat\n${diffStat}\n`, 'utf8');
+
+  return { runAt, gitSha, evidenceDir, dirty };
+}
+
+function writeEvidence(context, { verdict, tests, assertionCounts }) {
+  const hash = migrationHash();
+  const results = {
+    tests,
+    migrationHash: hash,
+    verdict,
+    runAt: context.runAt,
+    gitSha: context.gitSha,
+  };
+  fs.writeFileSync(path.join(context.evidenceDir, 'results.json'), `${JSON.stringify(results, null, 2)}\n`, 'utf8');
+
+  const rows = tests.length
+    ? tests.map((test) => `| ${test.id} | ${test.status} | ${assertionCounts[test.id] ?? 0} |`).join('\n')
+    : '| (none) | incomplete | 0 |';
+  const summary = [
+    `# Lab run: ${verdict}`,
+    '',
+    `Run at: ${context.runAt}`,
+    `Git: ${context.gitSha}`,
+    `Migration hash: ${hash ?? 'unavailable'}`,
+    '',
+    '| ID | Status | Assertions |',
+    '|---|---|---:|',
+    rows,
+    '',
+    `Verdict: ${verdict}`,
+    ...(context.dirty ? ['', 'DIRTY: git status was not clean at run start.'] : []),
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(context.evidenceDir, 'SUMMARY.md'), summary, 'utf8');
+
+  if (verdict === 'PASS' || verdict === 'FAIL') {
+    const latest = path.join(ROOT, 'evidence', 'latest');
+    fs.rmSync(latest, { recursive: true, force: true });
+    fs.cpSync(context.evidenceDir, latest, { recursive: true });
+  }
+  return context.evidenceDir;
+}
+
+function localHost(dbUrl) {
+  try {
+    const parsed = new URL(dbUrl);
+    const hostname = parsed.hostname.replace(/^\[/, '').replace(/\]$/, '').toLowerCase();
+    return ['127.0.0.1', 'localhost', '::1'].includes(hostname);
+  } catch {
+    return false;
+  }
+}
+
+function psqlPreflight(dbUrl) {
+  const version = run('psql', ['--version']);
+  if (version.error || version.status !== 0) {
+    return { ok: false, reason: version.error?.code === 'ENOENT' ? 'psql is unavailable' : safeText(version.stderr || version.error?.message, dbUrl) };
+  }
+  const query = run('psql', ['-X', '-tA', '-d', dbUrl, '-c', 'select 1'], { timeout: 10_000 });
+  if (query.error || query.status !== 0 || query.stdout.trim() !== '1') {
+    const detail = safeText(query.stderr || query.error?.message || 'database query returned no result', dbUrl);
+    return { ok: false, reason: detail || 'database preflight query failed' };
+  }
+  return { ok: true };
+}
+
+function parseTap(raw, exitCode) {
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const plans = lines.map((line) => line.match(/^1\.\.(\d+)$/)).filter(Boolean);
+  const assertions = [];
+  const malformedAssertions = [];
+  for (const line of lines) {
+    if (!/^(?:not )?ok\b/.test(line)) continue;
+    const match = line.match(/^(not )?ok (\d+)(?: - (.*))?$/);
+    if (!match) {
+      malformedAssertions.push(line);
+      continue;
+    }
+    assertions.push({ ok: !match[1], number: Number(match[2]), description: match[3] ?? '' });
+  }
+
+  const issues = [];
+  if (plans.length !== 1) issues.push('expected exactly one TAP plan line');
+  const planned = plans.length === 1 ? Number(plans[0][1]) : null;
+  if (planned === null || assertions.length !== planned) issues.push('assertion count does not match the plan');
+  if (assertions.some((item, index) => item.number !== index + 1)) issues.push('assertion numbers are not sequential');
+  if (malformedAssertions.length) issues.push('malformed TAP assertion line');
+  if (assertions.some((item) => !/^[A-Z]{2,5}-\d{2}[a-z]?/.test(item.description))) issues.push('assertion description is missing a valid leading test ID');
+  if (exitCode !== 0) issues.push(`psql exited with code ${exitCode ?? 'unknown'}`);
+  return { assertions, issues, planned };
+}
+
+function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    outputLine(`FAIL: ${safeText(error.message, null)}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (args.lintOnly) {
+    const checked = lint(args.lintDir);
+    process.exitCode = checked.ok ? 0 : 1;
+    return;
+  }
+
+  const dbUrl = process.env.LAB_DB_URL || DEFAULT_DB_URL;
+  if (!localHost(dbUrl)) {
+    outputLine('REFUSED: non-local database');
+    process.exitCode = 4;
+    return;
+  }
+
+  const preflight = psqlPreflight(dbUrl);
+  const context = evidenceContext();
+  if (!preflight.ok) {
+    const verdict = 'INFRA_DOWN';
+    writeEvidence(context, { verdict, tests: [], assertionCounts: {} });
+    outputLine(`${verdict}: ${preflight.reason}`);
+    process.exitCode = 3;
+    return;
+  }
+
+  const checked = lint(args.lintDir);
+  if (!checked.ok) {
+    writeEvidence(context, { verdict: 'FAIL', tests: [], assertionCounts: {} });
+    process.exitCode = 1;
+    return;
+  }
+
+  const testStatuses = new Map();
+  const assertionCounts = {};
+  let incomplete = false;
+  for (const file of checked.files) {
+    const name = path.basename(file);
+    const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', dbUrl, '-f', file], { timeout: 120_000 });
+    const raw = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+    fs.writeFileSync(path.join(context.evidenceDir, 'tap', `${name}.tap`), raw, 'utf8');
+    const parsed = parseTap(raw, result.status);
+    if (parsed.issues.length) {
+      incomplete = true;
+      for (const issue of parsed.issues) outputLine(`INCOMPLETE: ${name}: ${issue}`);
+    }
+    for (const assertion of parsed.assertions) {
+      const id = assertion.description.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0];
+      if (!id) {
+        incomplete = true;
+        continue;
+      }
+      assertionCounts[id] = (assertionCounts[id] ?? 0) + 1;
+      const current = testStatuses.get(id) ?? true;
+      testStatuses.set(id, current && assertion.ok);
+    }
+  }
+
+  for (const id of EXPECTED_IDS) {
+    if (!testStatuses.has(id)) {
+      incomplete = true;
+      outputLine(`INCOMPLETE: missing expected ID ${id}`);
+    }
+  }
+
+  const tests = [...testStatuses.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, ok]) => ({ id, status: ok ? 'pass' : 'fail' }));
+  const hasFailure = tests.some((test) => test.status === 'fail');
+  const verdict = hasFailure ? 'FAIL' : incomplete ? 'INCOMPLETE' : 'PASS';
+  const evidenceDir = writeEvidence(context, { verdict, tests, assertionCounts });
+  outputLine(`${verdict}: evidence ${path.relative(ROOT, evidenceDir)}`);
+  process.exitCode = verdict === 'PASS' ? 0 : verdict === 'FAIL' ? 1 : 2;
+}
+
+main();
