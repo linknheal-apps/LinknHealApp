@@ -296,3 +296,9 @@ function main() {
 }
 
 main();
+if (process.exitCode === 0) {
+  const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
+  process.stdout.write(mutations.stdout ?? '');
+  process.stderr.write(mutations.stderr ?? '');
+  if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
+}
