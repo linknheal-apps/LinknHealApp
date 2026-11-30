@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
-const EXPECTED_IDS = ['CTL-01'];
+const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'BASE-02', 'BASE-04', 'BASE-08'];
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
 function outputLine(message) {
