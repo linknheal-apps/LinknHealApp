@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '10_thin_slice.test.sql');
-const MUTANTS_DIR = path.join(ROOT, 'supabase', 'tests', 'lab', 'mutants');
+const MUTANTS_DIR = path.join(ROOT, 'scripts', 'lab-mutants');
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const DB_URL = process.env.LAB_DB_URL || DEFAULT_DB_URL;
 const OUT_DIR = path.join(ROOT, 'evidence', 'latest');
