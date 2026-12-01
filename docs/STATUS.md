@@ -6,7 +6,7 @@ Single source of truth for progress. Agents update this file in the same PR as t
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map update, then Card D.
+Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list in the lab app map is fixed. Next: Card D.
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
@@ -19,6 +19,7 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map upd
 - PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
+- Local run of node scripts/lab-roadmap.mjs on main plus the L-00 files fix (no CI evidence present): L-00 computes as "built" (4/4 files exist, tests "not run"), claimed 2/16, verified by CI 0/16, blocked 4.
 
 ## Not verified
 - Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
@@ -46,8 +47,8 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map upd
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Run the Lab in CI and check that L-00 computes as expected after the files fix.
-2. Card D.
+1. Card D: wire scripts/lab-roadmap.mjs at the end of lab.mjs, compare the migration hash algorithms, and fix the mutate.mjs items above.
+2. After Card D: run the Lab in CI (workflow_dispatch on main) and check how L-00 computes with real evidence.
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
