@@ -23,6 +23,10 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map upd
 ## Not verified
 - Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
 - lab.yml triggers only on pull_request to main and workflow_dispatch. There is no automatic Lab run on push to main.
+- scripts/lab.mjs does not call scripts/lab-roadmap.mjs (rg found no match), although the header comment of lab-roadmap.mjs says it runs at the end of npm run lab. docs/lab/ROADMAP.lab.json, docs/lab/lab-roadmap.csv and docs/lab/milestones/M-A-thin-slice.md do not exist on main.
+- Unknown whether the migration hash written by lab.mjs equals the hash computed by lab-roadmap.mjs (separate code, not compared). If they differ, no feature can reach "verified".
+- Contents of the lab-evidence artifact of run 46576815877 were not opened (download failed twice).
+- Branch protection settings are not readable (API 403). No CODEOWNERS file. AGENTS.md rule 4 is the only protection of docs/lab/app-map.lab.json.
 
 ## Card D candidates (scripts/mutate.mjs)
 - MUT-01 counts as KILLED if only one of BASE-02 / BASE-04 flips (should require both).
@@ -33,6 +37,8 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map upd
 - MASKED class not implemented; DIRTY class exists in code but not in the spec.
 - No check that the control assertion (CTL-02) stays ok under a mutant.
 - Consider a push-to-main trigger for lab.yml.
+- Wire scripts/lab-roadmap.mjs at the end of lab.mjs and decide where its outputs live (they are written inside the CI runner, not committed; evidence/ is gitignored).
+- Compare the migration hash algorithm in lab.mjs with migrationHash() in lab-roadmap.mjs.
 
 ## Side items
 - 08_audit_events.test.sql: plan(45) but 42 ran, shown ok.
@@ -40,7 +46,7 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map upd
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Update the lab app map (Step 0 done, milestone M-A-thin-slice).
+1. Run the Lab in CI and check that L-00 computes as expected after the files fix.
 2. Card D.
 
 ## How to continue (for any agent or ChatGPT)

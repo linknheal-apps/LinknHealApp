@@ -11,9 +11,9 @@
   "features": [
     {
       "id": "L-00", "group": "Step 0: thin slice",
-      "name": "Thin slice: npm run lab + seed + authenticate helper + twin helper + BASE-02/04/08, and a deliberate using(true) leak turns them red",
+      "name": "Thin slice: npm run lab + seed + authenticate helper + BASE-02/04/08, and a deliberate using(true) leak turns them red",
       "depends_on": [], "blocked_by": [],
-      "files": ["package.json", "scripts/lab.mjs", "supabase/tests/00_thin_slice.sql"],
+      "files": ["package.json", "scripts/lab.mjs", "supabase/tests/lab/00_ctl.test.sql", "supabase/tests/lab/10_thin_slice.test.sql"],
       "tests": ["BASE-02", "BASE-04", "BASE-08"],
       "requires_mutation_kill": ["MUT-01"]
     },
