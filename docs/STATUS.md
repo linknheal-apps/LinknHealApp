@@ -21,9 +21,10 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 - Migration hash: migrationHash() in scripts/lab.mjs (lines 83-91) and in scripts/lab-roadmap.mjs (lines 42-48) use the same algorithm (sha256 over each file name then content in supabase/migrations, names sorted, README.md included). One difference: lab-roadmap.mjs uses a relative path, so it must run from the repo root (true in CI).
 - Local run of node scripts/lab-roadmap.mjs on main plus the L-00 files fix (no CI evidence present): L-00 computes as "built" (4/4 files exist, tests "not run"), claimed 2/16, verified by CI 0/16, blocked 4.
-- D1 pure mutation logic unit tests: `node --test scripts/mutate-logic.test.mjs` reported 10 passed, 0 failed (local run; no database behavior verified).
+- D1/D2 pure mutation logic unit tests: `node --test scripts/mutate-logic.test.mjs` reported 14 passed, 0 failed (local run; no database behavior verified).
 
 ## Not verified
+- D1 DB behaviour (real KILLED/SURVIVED/DIRTY under CI) is not proven until a CI Lab run; only the pure logic is unit-tested.
 - Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
 - lab.yml triggers only on pull_request to main and workflow_dispatch. There is no automatic Lab run on push to main.
 - scripts/lab.mjs does not call scripts/lab-roadmap.mjs (rg found no match), although the header comment of lab-roadmap.mjs says it runs at the end of npm run lab. docs/lab/ROADMAP.lab.json, docs/lab/lab-roadmap.csv and docs/lab/milestones/M-A-thin-slice.md do not exist on main.
@@ -31,13 +32,10 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list
 - Branch protection settings are not readable (API 403). No CODEOWNERS file. AGENTS.md rule 4 is the only protection of docs/lab/app-map.lab.json.
 
 ## Card D candidates (scripts/mutate.mjs)
-- The number 44 is hardcoded in mutate.mjs.
 - MASKED class not implemented; DIRTY class exists in code but not in the spec.
 - Consider a push-to-main trigger for lab.yml.
 - Wire scripts/lab-roadmap.mjs at the end of lab.mjs and decide where its outputs live (they are written inside the CI runner, not committed; evidence/ is gitignored).
-
-## Not verified
-- D1 DB behaviour (real KILLED/SURVIVED/DIRTY under CI) is not proven until a CI Lab run; only the pure logic is unit-tested.
+- Spec owner decision needed: DIRTY exists in code but not in docs/adversarial-lab.md; MASKED undefined; BASELINE behavior in mutate.mjs added by Card D (see mutate.mjs)
 
 ## Side items
 - 08_audit_events.test.sql: plan(45) but 42 ran, shown ok.

@@ -2,12 +2,14 @@ export function parseTap(raw) {
   const assertions = [];
   let planCount = null;
   let planLine = null;
+  let planLineCount = 0;
   for (const line of String(raw ?? '').split(/\r?\n/)) {
     const trimmed = line.trim();
     const plan = trimmed.match(/^1\.\.(\d+)$/);
     if (plan) {
       planCount = Number(plan[1]);
       planLine = trimmed;
+      planLineCount += 1;
       continue;
     }
     const assertion = trimmed.match(/^(not )?ok\s+(\d+)(?:\s+-\s*(.*))?$/);
@@ -17,6 +19,7 @@ export function parseTap(raw) {
   }
   assertions.planCount = planCount;
   assertions.planLine = planLine;
+  assertions.planLineCount = planLineCount;
   return assertions;
 }
 
@@ -52,6 +55,16 @@ export function restoredGreen({ parsed, status, baselineCount, planCount = parse
     && parsed.length === baselineCount
     && parsed.every((assertion) => assertion.ok)
     && planCount === baselineCount;
+}
+
+export function checkBaseline({ parsed, status, planCount = parsed.planCount, planLineCount = parsed.planLineCount }) {
+  if (status !== 0) return { green: false, baselineCount: null, reason: `test exited with status ${status}` };
+  if (parsed.length === 0) return { green: false, baselineCount: null, reason: 'no assertions found' };
+  if (!parsed.every((assertion) => assertion.ok)) return { green: false, baselineCount: null, reason: 'one or more assertions failed' };
+  if (planLineCount !== 1 || planCount !== parsed.length) {
+    return { green: false, baselineCount: null, reason: 'plan count does not match assertion count' };
+  }
+  return { green: true, baselineCount: parsed.length, reason: null };
 }
 
 export function snapshotsMatch(beforePolicy, afterPolicy, beforeFn, afterFn) {

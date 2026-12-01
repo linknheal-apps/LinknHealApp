@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { classifyAttack, parseTap, restoredGreen, snapshotsMatch } from './lib/mutant-logic.mjs';
+import { checkBaseline, classifyAttack, parseTap, restoredGreen, snapshotsMatch } from './lib/mutant-logic.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '10_thin_slice.test.sql');
@@ -168,15 +168,16 @@ function main() {
   const baseline = runTest();
   save('unmutated-before.tap', baseline.output);
   const parsedBaseline = parseTap(baseline.output);
-  if (!restoredGreen({ parsed: parsedBaseline, status: baseline.status, baselineCount: 44 })) {
-    record([{ id: 'BASELINE', class: 'INVALID', flipped: '', reason: `unmutated run not green (psql exit ${baseline.status})` }]);
-    process.stderr.write(`BASELINE NOT GREEN: psql exit ${baseline.status}\n`);
+  const checkedBaseline = checkBaseline({ parsed: parsedBaseline, status: baseline.status });
+  if (!checkedBaseline.green) {
+    record([{ id: 'BASELINE', class: 'INVALID', flipped: '', reason: checkedBaseline.reason }]);
+    process.stderr.write(`BASELINE: not green - ${checkedBaseline.reason}\n`);
     process.exitCode = 1;
     return;
   }
-  executeMutant({ id: 'MUT-01', apply: path.join(MUTANTS_DIR, 'MUT-01_entries_policy_true.sql'), expected: ['BASE-02', 'BASE-04'], baselineCount: 44 });
+  executeMutant({ id: 'MUT-01', apply: path.join(MUTANTS_DIR, 'MUT-01_entries_policy_true.sql'), expected: ['BASE-02', 'BASE-04'], baselineCount: checkedBaseline.baselineCount });
   if (process.exitCode === 5) return;
-  executeMutant({ id: 'MUT-02', apply: path.join(MUTANTS_DIR, 'MUT-02_share_entry_no_owner_check.sql'), expected: 'BASE-08', baselineCount: 44 });
+  executeMutant({ id: 'MUT-02', apply: path.join(MUTANTS_DIR, 'MUT-02_share_entry_no_owner_check.sql'), expected: 'BASE-08', baselineCount: checkedBaseline.baselineCount });
 }
 
 main();

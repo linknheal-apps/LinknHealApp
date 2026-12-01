@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  checkBaseline,
   classifyAttack,
   flippedIds,
   parseTap,
@@ -48,6 +49,7 @@ test('D1 TAP parser accepts CRLF and leading spaces', () => {
   ]);
   assert.equal(parsed.planCount, 2);
   assert.equal(parsed.planLine, '1..2');
+  assert.equal(parsed.planLineCount, 1);
 });
 
 test('D1 empty output is not green and does not classify as KILLED', () => {
@@ -74,5 +76,23 @@ test('D1 ID appearing only inside an assertion name does not count as flipped', 
   const parsed = parseTap('not ok 1 - other prefix BASE-02 appears only in the middle\n');
   assert.deepEqual(flippedIds(parsed, ['BASE-02']), { 'BASE-02': false });
   assert.equal(classifyAttack({ parsed, expected: 'BASE-02', controlPrefix: 'CTL-' }).class, 'SURVIVED');
+});
+
+test('D2 green baseline derives a positive assertion count', () => {
+  assert.deepEqual(checkBaseline({ parsed: parseTap('ok 1 - BASE-02 safe\n1..1\n'), status: 0 }), {
+    green: true, baselineCount: 1, reason: null,
+  });
+});
+
+test('D2 baseline with one not ok assertion is not green', () => {
+  assert.equal(checkBaseline({ parsed: parseTap('not ok 1 - BASE-02 leaked\n1..1\n'), status: 0 }).green, false);
+});
+
+test('D2 baseline count mismatch with plan is not green', () => {
+  assert.equal(checkBaseline({ parsed: parseTap('ok 1 - BASE-02 safe\n1..2\n'), status: 0 }).green, false);
+});
+
+test('D2 baseline with zero assertions is not green', () => {
+  assert.equal(checkBaseline({ parsed: parseTap('1..0\n'), status: 0 }).green, false);
 });
 
