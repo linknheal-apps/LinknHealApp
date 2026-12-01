@@ -6,7 +6,7 @@ Single source of truth for progress. Agents update this file in the same PR as t
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list in the lab app map is fixed. Next: Card D.
+Card D committed locally on lab/card-d-codex, not yet proven in CI
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
@@ -25,6 +25,7 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list
 
 ## Not verified
 - D1 DB behaviour (real KILLED/SURVIVED/DIRTY under CI) is not proven until a CI Lab run; only the pure logic is unit-tested.
+- D3 prediction, NOT proven: in CI the roadmap line should show verified by CI 1/16 (L-00) with Evidence fresh: true, if BASE-02/04/08 pass and MUT-01 is KILLED.
 - Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
 - lab.yml triggers only on pull_request to main and workflow_dispatch. There is no automatic Lab run on push to main.
 - scripts/lab.mjs does not call scripts/lab-roadmap.mjs (rg found no match), although the header comment of lab-roadmap.mjs says it runs at the end of npm run lab. docs/lab/ROADMAP.lab.json, docs/lab/lab-roadmap.csv and docs/lab/milestones/M-A-thin-slice.md do not exist on main.
@@ -34,7 +35,6 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list
 ## Card D candidates (scripts/mutate.mjs)
 - MASKED class not implemented; DIRTY class exists in code but not in the spec.
 - Consider a push-to-main trigger for lab.yml.
-- Wire scripts/lab-roadmap.mjs at the end of lab.mjs and decide where its outputs live (they are written inside the CI runner, not committed; evidence/ is gitignored).
 - Spec owner decision needed: DIRTY exists in code but not in docs/adversarial-lab.md; MASKED undefined; BASELINE behavior in mutate.mjs added by Card D (see mutate.mjs)
 
 ## Side items
@@ -43,8 +43,8 @@ Lab Step 0 (thin slice): Cards A, B, C are merged to main and the L-00 file list
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Card D: wire scripts/lab-roadmap.mjs at the end of lab.mjs and fix the mutate.mjs items above.
-2. After Card D: run the Lab in CI (workflow_dispatch on main) and check how L-00 computes with real evidence.
+1. Push the branch, open the PR, read the Lab run raw log (MUT lines, unit tests, roadmap line, artifacts).
+2. Decide the spec updates (DIRTY, MASKED, BASELINE).
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).

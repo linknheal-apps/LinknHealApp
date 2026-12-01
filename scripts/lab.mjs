@@ -302,3 +302,8 @@ if (process.exitCode === 0) {
   process.stderr.write(mutations.stderr ?? '');
   if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
 }
+
+const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
+process.stdout.write(roadmap.stdout ?? '');
+process.stderr.write(roadmap.stderr ?? '');
+if ((roadmap.error || roadmap.status !== 0) && process.exitCode === 0) process.exitCode = 1;
