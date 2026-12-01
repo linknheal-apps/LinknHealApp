@@ -1,0 +1,49 @@
+# STATUS - Link & Heal
+
+Last updated: 2026-12-01
+
+Single source of truth for progress. Agents update this file in the same PR as their work.
+Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
+
+## Now
+Lab Step 0 (thin slice): Cards A, B, C are merged to main. Next: lab app map update, then Card D.
+
+## Done (merged to main)
+- PR #17: lab spec, app map, agent rules (e5122e8)
+- PR #18: Card A - runner, CI workflow, control test (a2cde57)
+- PR #19: Card B - BASE-02, BASE-04, BASE-08 with controls (c6f52e0)
+- PR #20: Card C - mutants MUT-01, MUT-02 (5a05aae)
+
+## Verified (with evidence)
+- Lab workflow run on main commit 5a05aae: Actions run 46576815877 (workflow_dispatch), conclusion success. Log shows MUT-01: KILLED (BASE-02 D cannot read C priv entry) and MUT-02: KILLED (BASE-08 D cannot forge a share on C priv).
+- PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
+- share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
+- MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
+
+## Not verified
+- Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
+- lab.yml triggers only on pull_request to main and workflow_dispatch. There is no automatic Lab run on push to main.
+
+## Card D candidates (scripts/mutate.mjs)
+- MUT-01 counts as KILLED if only one of BASE-02 / BASE-04 flips (should require both).
+- Reported "flipped" name shows only the first flipped assertion.
+- Restore is checked by re-running the 44 assertions, not by comparing against the before-snapshot.
+- Restore is tied to id === 'MUT-01' and restores only the "using" part of entries_select_own.
+- The number 44 is hardcoded in mutate.mjs.
+- MASKED class not implemented; DIRTY class exists in code but not in the spec.
+- No check that the control assertion (CTL-02) stays ok under a mutant.
+- Consider a push-to-main trigger for lab.yml.
+
+## Side items
+- 08_audit_events.test.sql: plan(45) but 42 ran, shown ok.
+- BASE-04: therapist reads 0 today, differs from the golden table.
+- Check the rejection reason of BASE-08 "D forges share on C priv".
+
+## Next
+1. Update the lab app map (Step 0 done, milestone M-A-thin-slice).
+2. Card D.
+
+## How to continue (for any agent or ChatGPT)
+- Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
+- main is protected: changes only through a pull request. Required check: pgtap.
+- Read this file first. Do not trust summaries over raw logs.
