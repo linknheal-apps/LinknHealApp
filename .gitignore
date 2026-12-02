@@ -40,3 +40,7 @@ Thumbs.db
 .idea/
 
 evidence/
+
+# Lab roadmap outputs (generated, not committed)
+docs/lab/ROADMAP.lab.json
+docs/lab/lab-roadmap.csv

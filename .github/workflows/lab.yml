@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -25,6 +27,8 @@ jobs:
         run: psql --version || (sudo apt-get update && sudo apt-get install -y postgresql-client)
       - name: Start local Supabase
         run: supabase start
+      - name: Unit tests for mutant logic
+        run: node --test scripts/mutate-logic.test.mjs
       - name: Run lab
         run: npm run lab
       - name: Add lab summary
@@ -38,4 +42,12 @@ jobs:
         with:
           name: lab-evidence
           path: evidence/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-roadmap
+          path: |
+            docs/lab/ROADMAP.lab.json
+            docs/lab/lab-roadmap.csv
           if-no-files-found: warn
