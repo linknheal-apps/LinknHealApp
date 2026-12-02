@@ -1,41 +1,40 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Card D committed locally on lab/card-d-codex, not yet proven in CI
+Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01).
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
 - PR #18: Card A - runner, CI workflow, control test (a2cde57)
 - PR #19: Card B - BASE-02, BASE-04, BASE-08 with controls (c6f52e0)
 - PR #20: Card C - mutants MUT-01, MUT-02 (5a05aae)
+- PR #23: Card D - mutant verdicts, derived baseline, roadmap in lab and CI (0d5aed9)
 
 ## Verified (with evidence)
-- Lab workflow run on main commit 5a05aae: Actions run 46576815877 (workflow_dispatch), conclusion success. Log shows MUT-01: KILLED (BASE-02 D cannot read C priv entry) and MUT-02: KILLED (BASE-08 D cannot forge a share on C priv).
+- PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
+- ROADMAP.lab.json from the PR #23 artifact: L-00 computes as verified.
+- Lab run #9 on main, trigger push, commit 0d5aed9: https://github.com/linknheal-apps/LinknHealApp/actions/runs/46813459637 . Status Success, 1m 39s, Verdict PASS (summary page seen as screenshot: BASE-02 4, BASE-04 4, BASE-08 8, CTL-01 17, CTL-02 28 assertions). The MUT lines of this run were not seen; MUT results rely on the PR #23 log.
+- lab.yml now also triggers on push to main. scripts/lab.mjs now runs scripts/lab-roadmap.mjs at the end.
+- Mutant logic unit tests: node --test scripts/mutate-logic.test.mjs, 14 passed (the CI step ran green; the count was not seen in the CI log).
 - PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
-- Migration hash: migrationHash() in scripts/lab.mjs (lines 83-91) and in scripts/lab-roadmap.mjs (lines 42-48) use the same algorithm (sha256 over each file name then content in supabase/migrations, names sorted, README.md included). One difference: lab-roadmap.mjs uses a relative path, so it must run from the repo root (true in CI).
-- Local run of node scripts/lab-roadmap.mjs on main plus the L-00 files fix (no CI evidence present): L-00 computes as "built" (4/4 files exist, tests "not run"), claimed 2/16, verified by CI 0/16, blocked 4.
-- D1/D2 pure mutation logic unit tests: `node --test scripts/mutate-logic.test.mjs` reported 14 passed, 0 failed (local run; no database behavior verified).
 
 ## Not verified
-- D1 DB behaviour (real KILLED/SURVIVED/DIRTY under CI) is not proven until a CI Lab run; only the pure logic is unit-tested.
-- D3 prediction, NOT proven: in CI the roadmap line should show verified by CI 1/16 (L-00) with Evidence fresh: true, if BASE-02/04/08 pass and MUT-01 is KILLED.
-- Contents of the lab-evidence artifact for the run on main (SUMMARY.md, mutations.json, TAP files) were not opened.
-- lab.yml triggers only on pull_request to main and workflow_dispatch. There is no automatic Lab run on push to main.
-- scripts/lab.mjs does not call scripts/lab-roadmap.mjs (rg found no match), although the header comment of lab-roadmap.mjs says it runs at the end of npm run lab. docs/lab/ROADMAP.lab.json, docs/lab/lab-roadmap.csv and docs/lab/milestones/M-A-thin-slice.md do not exist on main.
-- Contents of the lab-evidence artifact of run 46576815877 were not opened (download failed twice).
+- DIRTY (a mutant that fails to restore) has never been triggered in CI.
+- The BASELINE line from mutate.mjs was not seen in the CI log.
+- Contents of the lab-evidence artifact (SUMMARY.md, mutations.json, TAP files) were not opened.
 - Branch protection settings are not readable (API 403). No CODEOWNERS file. AGENTS.md rule 4 is the only protection of docs/lab/app-map.lab.json.
+- docs/lab/app-map.lab.json changed by 4 lines in the PR #23 range; the reason was not reviewed.
+- Node.js 20 deprecation warning in the Lab workflow (actions forced to Node 24); not reviewed.
 
-## Card D candidates (scripts/mutate.mjs)
-- MASKED class not implemented; DIRTY class exists in code but not in the spec.
-- Consider a push-to-main trigger for lab.yml.
-- Spec owner decision needed: DIRTY exists in code but not in docs/adversarial-lab.md; MASKED undefined; BASELINE behavior in mutate.mjs added by Card D (see mutate.mjs)
+## Open owner decisions
+- Spec (docs/adversarial-lab.md): DIRTY exists in code but not in the spec; MASKED is undefined and not implemented; BASELINE behavior was added by Card D.
 
 ## Side items
 - 08_audit_events.test.sql: plan(45) but 42 ran, shown ok.
@@ -43,8 +42,8 @@ Card D committed locally on lab/card-d-codex, not yet proven in CI
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Push the branch, open the PR, read the Lab run raw log (MUT lines, unit tests, roadmap line, artifacts).
-2. Decide the spec updates (DIRTY, MASKED, BASELINE).
+1. Decide the spec updates (DIRTY, MASKED, BASELINE).
+2. Choose Card E (candidate: L-01 cast seed, manifest, control gate).
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
