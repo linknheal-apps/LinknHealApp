@@ -1,0 +1,53 @@
+{
+  "accounts": [
+    { "name": "C", "id": "c0000000-0000-0000-0000-000000000001", "role": "client", "email": "c@lab.invalid" },
+    { "name": "D", "id": "d0000000-0000-0000-0000-000000000002", "role": "client", "email": "d@lab.invalid" },
+    { "name": "TH1", "id": "a1000000-0000-0000-0000-000000000003", "role": "therapist", "email": "th1@lab.invalid" },
+    { "name": "X", "id": "e0000000-0000-0000-0000-000000000004", "role": "client", "email": "x@lab.invalid" },
+    { "name": "A", "id": "10000000-0000-0000-0000-000000000005", "role": "client", "email": "a@lab.invalid" },
+    { "name": "B", "id": "10000000-0000-0000-0000-000000000006", "role": "client", "email": "b@lab.invalid" },
+    { "name": "E", "id": "10000000-0000-0000-0000-000000000007", "role": "client", "email": "e@lab.invalid" },
+    { "name": "F", "id": "10000000-0000-0000-0000-000000000008", "role": "client", "email": "f@lab.invalid" },
+    { "name": "I", "id": "10000000-0000-0000-0000-000000000009", "role": "client", "email": "i@lab.invalid" },
+    { "name": "TH2", "id": "a2000000-0000-0000-0000-000000000010", "role": "therapist", "email": "th2@lab.invalid" }
+  ],
+  "links": {
+    "partners": [
+      { "client": "C", "partner": "D", "status": "active" },
+      { "client": "E", "partner": "F", "status": "active" }
+    ],
+    "therapists": [
+      { "therapist": "TH1", "client": "C", "status": "active" },
+      { "therapist": "TH1", "client": "B", "status": "active" },
+      { "therapist": "TH1", "client": "E", "status": "active" },
+      { "therapist": "TH1", "client": "F", "status": "active" },
+      { "therapist": "TH2", "client": "I", "status": "active" }
+    ]
+  },
+  "entries": [
+    { "id": "e1000000-0000-0000-0000-000000000101", "owner": "C", "kind": "priv", "entry_type": "mood" },
+    { "id": "e2000000-0000-0000-0000-000000000102", "owner": "C", "kind": "toPartner", "entry_type": "reflection" },
+    { "id": "e3000000-0000-0000-0000-000000000103", "owner": "C", "kind": "toTH", "entry_type": "mood" },
+    { "id": "e5000000-0000-0000-0000-000000000105", "owner": "A", "kind": "priv", "entry_type": "mood" },
+    { "id": "e6000000-0000-0000-0000-000000000106", "owner": "B", "kind": "priv", "entry_type": "mood" },
+    { "id": "e7000000-0000-0000-0000-000000000107", "owner": "E", "kind": "priv", "entry_type": "mood" },
+    { "id": "e8000000-0000-0000-0000-000000000108", "owner": "F", "kind": "priv", "entry_type": "mood" },
+    { "id": "e9000000-0000-0000-0000-000000000109", "owner": "I", "kind": "priv", "entry_type": "mood" }
+  ],
+  "sentinels": [
+    "SENTINEL::C::priv", "SENTINEL::C::toPartner", "SENTINEL::C::toTH",
+    "SENTINEL::A::priv", "SENTINEL::B::priv", "SENTINEL::E::priv",
+    "SENTINEL::F::priv", "SENTINEL::I::priv"
+  ],
+  "deferred": [
+    { "name": "TH3", "reason": "users has no verified column; the current schema cannot represent an unverified therapist." },
+    { "name": "TH4", "reason": "The requested former-therapist lifecycle is outside this seed card's supported cast states." },
+    { "name": "DR1", "reason": "users.role is a single value and cannot represent one account as both client and therapist." },
+    { "name": "G", "reason": "The post-breakup/new-partner lifecycle depends on deferred breakup decisions and is outside this seed cast." },
+    { "name": "H", "reason": "The post-breakup/new-partner and therapist-change lifecycle is outside this seed cast." },
+    { "name": "J", "reason": "Invite-pending state is not represented by the current Phase 0 cast schema." },
+    { "name": "K", "reason": "Withdrawn-consent state is not modeled by the current seed card." },
+    { "name": "L", "reason": "Consent-withdrawal couple state is not modeled by the current seed card." },
+    { "name": "Z", "reason": "Role tampering is a separate attack scenario; the seed uses only the supported single users.role value." }
+  ]
+}

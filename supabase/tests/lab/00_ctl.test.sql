@@ -1,60 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(17);
-
--- let the low-privilege roles write pgTAP's own temp bookkeeping tables
-do $$
-declare r record;
-begin
-  for r in select c.oid::regclass::text as rel, c.relkind
-           from pg_class c
-           where c.relnamespace = pg_my_temp_schema() and c.relkind in ('r', 'S')
-  loop
-    execute format('grant all on %s %s to authenticated, anon',
-                   case r.relkind when 'S' then 'sequence' else 'table' end, r.rel);
-  end loop;
-end $$;
-
-create schema if not exists tests;
-grant usage on schema tests to authenticated, anon;
-create or replace function tests.authenticate(p_uid uuid)
-returns void
-language plpgsql
-as $$
-begin
-  execute 'reset role';
-  perform set_config(
-    'request.jwt.claims',
-    jsonb_build_object('sub', p_uid::text, 'role', 'authenticated')::text,
-    true
-  );
-  execute 'set local role authenticated';
-end;
-$$;
-
--- Synthetic fixtures are inserted by the database test connection.
-insert into auth.users (id, email) values
-  ('c0000000-0000-0000-0000-000000000001', 'c@lab.invalid'),
-  ('d0000000-0000-0000-0000-000000000002', 'd@lab.invalid'),
-  ('a1000000-0000-0000-0000-000000000003', 'th1@lab.invalid'),
-  ('e0000000-0000-0000-0000-000000000004', 'x@lab.invalid');
-
-insert into public.users (id, role) values
-  ('c0000000-0000-0000-0000-000000000001', 'client'),
-  ('d0000000-0000-0000-0000-000000000002', 'client'),
-  ('a1000000-0000-0000-0000-000000000003', 'therapist'),
-  ('e0000000-0000-0000-0000-000000000004', 'client');
-
-insert into public.partner_links (client_id, partner_id, status) values
-  ('c0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002', 'active');
-
-insert into public.therapist_client_links (therapist_id, client_id, status) values
-  ('a1000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000001', 'active');
-
-insert into public.entries (id, owner_id, entry_type, body) values
-  ('e1000000-0000-0000-0000-000000000101', 'c0000000-0000-0000-0000-000000000001', 'mood', '{"text":"SENTINEL::C::priv"}'),
-  ('e2000000-0000-0000-0000-000000000102', 'c0000000-0000-0000-0000-000000000001', 'reflection', '{"text":"SENTINEL::C::toPartner"}'),
-  ('e3000000-0000-0000-0000-000000000103', 'c0000000-0000-0000-0000-000000000001', 'mood', '{"text":"SENTINEL::C::toTH"}');
+\i seed/cast.sql
 
 select is((select count(*)::int from auth.users where id in (
   'c0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002',

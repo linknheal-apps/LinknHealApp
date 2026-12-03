@@ -26,6 +26,7 @@ Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 
 ## Not verified
+- Card E (L-01) seed/manifest/gate changes and CTL-03 are not yet verified by the GitHub Actions Lab run; CI result is UNPROVEN until the branch run is reviewed.
 - DIRTY (a mutant that fails to restore) has never been triggered in CI.
 - The BASELINE line from mutate.mjs was not seen in the CI log.
 - Contents of the lab-evidence artifact (SUMMARY.md, mutations.json, TAP files) were not opened.
