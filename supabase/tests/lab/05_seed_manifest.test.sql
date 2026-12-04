@@ -1,6 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(18);
+\ir cast.inc
 
 -- CTL-03 positive controls: authorized actors first read seeded rows.
 select tests.authenticate('10000000-0000-0000-0000-000000000005');

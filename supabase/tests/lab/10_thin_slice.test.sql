@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(44);
-\i seed/cast.sql
+\ir cast.inc
 
 -- This test's control-only extra entry stays local; CTL-01 counts only the shared seed.
 insert into public.entries (id, owner_id, entry_type, body) values

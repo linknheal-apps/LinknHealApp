@@ -1,12 +1,17 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01).
+Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; its required CI evidence is pending.
+
+## Lab cast
+- `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
+- The single shared cast SQL copy is `supabase/tests/lab/cast.inc`; the manifest remains `seed/manifest.json`.
+- Card E-FIX CI verdict and assertion counts are UNPROVEN until PR #25's new runs are reviewed.
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
@@ -26,7 +31,7 @@ Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 
 ## Not verified
-- Card E (L-01) seed/manifest/gate changes and CTL-03 are not yet verified by the GitHub Actions Lab run; CI result is UNPROVEN until the branch run is reviewed.
+- Card E (L-01) seed/manifest/gate changes and CTL-03 are not yet verified after the include-path and CTL-03 setup fixes; required PR #25 CI results are UNPROVEN until reviewed.
 - DIRTY (a mutant that fails to restore) has never been triggered in CI.
 - The BASELINE line from mutate.mjs was not seen in the CI log.
 - Contents of the lab-evidence artifact (SUMMARY.md, mutations.json, TAP files) were not opened.
@@ -43,8 +48,8 @@ Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Decide the spec updates (DIRTY, MASKED, BASELINE).
-2. Choose Card E (candidate: L-01 cast seed, manifest, control gate).
+1. Review the required PR #25 Lab, DB privacy, and Evidence checks after Card E-FIX.
+2. Decide the spec updates (DIRTY, MASKED, BASELINE).
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(17);
-\i seed/cast.sql
+\ir cast.inc
 
 select is((select count(*)::int from auth.users where id in (
   'c0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000002',

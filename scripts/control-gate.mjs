@@ -3,8 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const SENTINEL_RE = /SENTINEL::[A-Z0-9]+::[A-Za-z0-9]+/g;
+const PLAIN_INCLUDE_RE = /^\s*\\i(?:[ \t]|$)/m;
 
 function fail(message) {
   process.stderr.write(`FAIL: ${message}\n`);
@@ -29,18 +31,29 @@ function unique(values, label) {
 
 function main() {
   let manifestPath = path.join(ROOT, 'seed', 'manifest.json');
-  let seedPath = path.join(ROOT, 'seed', 'cast.sql');
   for (let index = 2; index < process.argv.length; index += 1) {
     const flag = process.argv[index];
     const value = process.argv[index + 1];
-    if (!value || !['--manifest', '--seed'].includes(flag)) throw new Error(`unknown or incomplete argument: ${flag}`);
-    if (flag === '--manifest') manifestPath = path.resolve(value);
-    else seedPath = path.resolve(value);
+    if (!value || flag !== '--manifest') throw new Error(`unknown or incomplete argument: ${flag}`);
+    manifestPath = path.resolve(value);
     index += 1;
   }
 
   const manifestText = readRequired(manifestPath, 'manifest');
+  const seedPath = path.join(LAB_DIR, 'cast.inc');
   const seedText = readRequired(seedPath, 'cast seed');
+  if (!fs.existsSync(LAB_DIR) || !fs.statSync(LAB_DIR).isDirectory()) {
+    throw new Error(`missing lab SQL directory: ${LAB_DIR}`);
+  }
+  const sqlFiles = fs.readdirSync(LAB_DIR).filter((name) => name.endsWith('.sql'));
+  if (sqlFiles.length === 0) throw new Error(`no lab SQL test files found in ${LAB_DIR}`);
+  for (const name of sqlFiles) {
+    const file = path.join(LAB_DIR, name);
+    if (PLAIN_INCLUDE_RE.test(readRequired(file, 'lab SQL test'))) {
+      throw new Error(`plain \\i include is forbidden in ${path.relative(ROOT, file)}; use \\ir`);
+    }
+  }
+
   const manifest = JSON.parse(manifestText);
   if (!Array.isArray(manifest.accounts) || !Array.isArray(manifest.entries) ||
       !Array.isArray(manifest.sentinels) || !manifest.links ||
