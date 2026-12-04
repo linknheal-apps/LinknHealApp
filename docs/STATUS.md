@@ -6,12 +6,11 @@ Single source of truth for progress. Agents update this file in the same PR as t
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; its required CI evidence is pending.
+Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all required CI checks passed for commit 1095d83.
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
 - The single shared cast SQL copy is `supabase/tests/lab/cast.inc`; the manifest remains `seed/manifest.json`.
-- Card E-FIX CI verdict and assertion counts are UNPROVEN until PR #25's new runs are reviewed.
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
@@ -27,11 +26,11 @@ Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; its require
 - lab.yml now also triggers on push to main. scripts/lab.mjs now runs scripts/lab-roadmap.mjs at the end.
 - Mutant logic unit tests: node --test scripts/mutate-logic.test.mjs, 14 passed (the CI step ran green; the count was not seen in the CI log).
 - PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
+- PR #25 Card E-FIX, commit 1095d83: Lab run #15 (47270560300) PASS; CTL-01 17, CTL-02 28, CTL-03 18; MUT-01 KILLED (8 assertions), MUT-02 KILLED (2 assertions). DB privacy run #137 (47270560301) and Evidence checks run #25 (47270560213) both PASS; each reported `Files=15, Tests=255` and `Result: PASS`.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 
 ## Not verified
-- Card E (L-01) seed/manifest/gate changes and CTL-03 are not yet verified after the include-path and CTL-03 setup fixes; required PR #25 CI results are UNPROVEN until reviewed.
 - DIRTY (a mutant that fails to restore) has never been triggered in CI.
 - The BASELINE line from mutate.mjs was not seen in the CI log.
 - Contents of the lab-evidence artifact (SUMMARY.md, mutations.json, TAP files) were not opened.
@@ -48,8 +47,8 @@ Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; its require
 - Check the rejection reason of BASE-08 "D forges share on C priv".
 
 ## Next
-1. Review the required PR #25 Lab, DB privacy, and Evidence checks after Card E-FIX.
-2. Decide the spec updates (DIRTY, MASKED, BASELINE).
+1. Decide the spec updates (DIRTY, MASKED, BASELINE).
+2. Review the remaining side items and unverified checks.
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
