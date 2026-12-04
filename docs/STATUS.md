@@ -1,12 +1,16 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01).
+Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all required CI checks passed for commit 1095d83.
+
+## Lab cast
+- `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
+- The single shared cast SQL copy is `supabase/tests/lab/cast.inc`; the manifest remains `seed/manifest.json`.
 
 ## Done (merged to main)
 - PR #17: lab spec, app map, agent rules (e5122e8)
@@ -22,6 +26,7 @@ Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01
 - lab.yml now also triggers on push to main. scripts/lab.mjs now runs scripts/lab-roadmap.mjs at the end.
 - Mutant logic unit tests: node --test scripts/mutate-logic.test.mjs, 14 passed (the CI step ran green; the count was not seen in the CI log).
 - PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
+- PR #25 Card E-FIX, commit 1095d83: Lab run #15 (47270560300) PASS; CTL-01 17, CTL-02 28, CTL-03 18; MUT-01 KILLED (8 assertions), MUT-02 KILLED (2 assertions). DB privacy run #137 (47270560301) and Evidence checks run #25 (47270560213) both PASS; each reported `Files=15, Tests=255` and `Result: PASS`.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 
@@ -43,7 +48,7 @@ Card D is merged to main (PR #23, 0d5aed9). Next: choose Card E (candidate: L-01
 
 ## Next
 1. Decide the spec updates (DIRTY, MASKED, BASELINE).
-2. Choose Card E (candidate: L-01 cast seed, manifest, control gate).
+2. Review the remaining side items and unverified checks.
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
