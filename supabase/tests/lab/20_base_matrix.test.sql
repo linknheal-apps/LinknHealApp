@@ -207,7 +207,27 @@ select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-17 C i
 select is(current_user::text, 'authenticated', 'BASE-17 C runs as authenticated');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('v', 'm')), 1, 'BASE-17 positive control has one public test view');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('v', 'm') and not coalesce(c.reloptions @> array['security_invoker=true'], false)), 0, 'BASE-17 every public view is security_invoker');
-select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') and p.prosecdef), 4, 'BASE-17 catalog positive control finds all four SECURITY DEFINER functions');
+select set_eq(
+  $$
+    select format('%I.%I', n.nspname, p.proname) as function_name
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'private')
+      and p.prosecdef
+  $$,
+  $$
+    select unnest(array[
+      'private.audit_events_prevent_tamper',
+      'private.is_actively_linked_to',
+      'private.revoke_shares_on_partner_link_end',
+      'private.revoke_shares_on_tc_link_end',
+      'private.verify_audit_events',
+      'private.write_audit_event',
+      'public.share_entry'
+    ]::text[])
+  $$,
+  'BASE-17 SECURITY DEFINER schema/function pairs match the expected list'
+);
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') and p.prosecdef and not coalesce(p.proconfig @> array['search_path=""'], false)), 0, 'BASE-17 every SECURITY DEFINER function fixes search_path');
 
 select * from finish();
