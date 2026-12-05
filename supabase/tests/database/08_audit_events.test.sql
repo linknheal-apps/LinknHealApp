@@ -319,25 +319,32 @@ select is(
   'chain is valid before modifying one row'
 );
 
-savepoint tamper_modify;
-
-do $$
+create function pg_temp.audit_tamper_modify_result() returns text
+language plpgsql as $$
 declare
   v_mid_id uuid;
+  v_message text;
 begin
-  select id into v_mid_id from private.audit_events where action = 'entry.update';
-  alter table private.audit_events disable trigger user;
-  update private.audit_events set action = 'tampered.action' where id = v_mid_id;
-  alter table private.audit_events enable trigger user;
+  begin
+    select id into v_mid_id from private.audit_events where action = 'entry.update';
+    alter table private.audit_events disable trigger user;
+    update private.audit_events set action = 'tampered.action' where id = v_mid_id;
+    alter table private.audit_events enable trigger user;
+    raise exception 'RESULT:%', private.verify_audit_events()::text;
+  exception when raise_exception then
+    get stacked diagnostics v_message = message_text;
+    if left(v_message, 7) = 'RESULT:' then
+      return substring(v_message from 8);
+    end if;
+    raise;
+  end;
 end $$;
 
 select is(
-  private.verify_audit_events(),
-  false,
+  pg_temp.audit_tamper_modify_result(),
+  'false'::text,
   'verification returns false after tampering one row'
 );
-
-rollback to savepoint tamper_modify;
 
 -- 2. Reorder a pair
 select is(
@@ -346,30 +353,37 @@ select is(
   'chain is valid before reordering a pair'
 );
 
-savepoint tamper_reorder;
-
-do $$
+create function pg_temp.audit_tamper_reorder_result() returns text
+language plpgsql as $$
 declare
   v_id1 uuid;
   v_id2 uuid;
   v_at1 timestamptz;
   v_at2 timestamptz;
+  v_message text;
 begin
-  select id, at into v_id1, v_at1 from private.audit_events order by at asc limit 1;
-  select id, at into v_id2, v_at2 from private.audit_events order by at asc offset 1 limit 1;
-  alter table private.audit_events disable trigger user;
-  update private.audit_events set at = v_at2 where id = v_id1;
-  update private.audit_events set at = v_at1 where id = v_id2;
-  alter table private.audit_events enable trigger user;
+  begin
+    select id, at into v_id1, v_at1 from private.audit_events order by at asc limit 1;
+    select id, at into v_id2, v_at2 from private.audit_events order by at asc offset 1 limit 1;
+    alter table private.audit_events disable trigger user;
+    update private.audit_events set at = v_at2 where id = v_id1;
+    update private.audit_events set at = v_at1 where id = v_id2;
+    alter table private.audit_events enable trigger user;
+    raise exception 'RESULT:%', private.verify_audit_events()::text;
+  exception when raise_exception then
+    get stacked diagnostics v_message = message_text;
+    if left(v_message, 7) = 'RESULT:' then
+      return substring(v_message from 8);
+    end if;
+    raise;
+  end;
 end $$;
 
 select is(
-  private.verify_audit_events(),
-  false,
+  pg_temp.audit_tamper_reorder_result(),
+  'false'::text,
   'verification returns false after reordering a pair'
 );
-
-rollback to savepoint tamper_reorder;
 
 -- 3. Delete middle row
 select is(
@@ -378,34 +392,36 @@ select is(
   'chain is valid before deleting middle row'
 );
 
-savepoint tamper_delete;
-
-do $$
+create function pg_temp.audit_tamper_delete_result() returns text
+language plpgsql as $$
 declare
   v_mid_id uuid;
+  v_message text;
 begin
-  select id into v_mid_id from private.audit_events where action = 'entry.update';
-  alter table private.audit_events disable trigger user;
-  delete from private.audit_events where id = v_mid_id;
-  alter table private.audit_events enable trigger user;
+  begin
+    select id into v_mid_id from private.audit_events where action = 'entry.update';
+    alter table private.audit_events disable trigger user;
+    delete from private.audit_events where id = v_mid_id;
+    alter table private.audit_events enable trigger user;
+    raise exception 'RESULT:%', private.verify_audit_events()::text;
+  exception when raise_exception then
+    get stacked diagnostics v_message = message_text;
+    if left(v_message, 7) = 'RESULT:' then
+      return substring(v_message from 8);
+    end if;
+    raise;
+  end;
 end $$;
 
 select is(
-  private.verify_audit_events(),
-  false,
+  pg_temp.audit_tamper_delete_result(),
+  'false'::text,
   'verification returns false after deleting middle row'
 );
 
-rollback to savepoint tamper_delete;
-
 -- (b) Clock independence: as superuser, build valid chain with DEcreasing at timestamps (seq 1,2,3)
-savepoint test_clock_independence;
-
-alter table private.audit_events disable trigger user;
-delete from private.audit_events;
-alter table private.audit_events enable trigger user;
-
-do $$
+create function pg_temp.audit_clock_independence_result() returns text
+language plpgsql as $$
 declare
   v_actor uuid := 'a0000000-0000-0000-0000-000000000001'::uuid;
   v_subj uuid := 'e0000000-0000-0000-0000-000000000001'::uuid;
@@ -417,39 +433,47 @@ declare
   v_h1 text;
   v_h2 text;
   v_h3 text;
+  v_message text;
 begin
-  -- Row 1: at = T, seq = 1
-  v_h1 := private.audit_event_hash(v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, 1, 1::bigint);
-  insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
-  values (v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, v_h1, 1, 1);
+  begin
+    alter table private.audit_events disable trigger user;
+    delete from private.audit_events;
+    alter table private.audit_events enable trigger user;
 
-  -- Row 2: at = T - 1 hour (decreasing at), seq = 2
-  v_h2 := private.audit_event_hash(v_id2, v_t - interval '1 hour', v_actor, 'entry.update', 'entry', v_subj, v_h1, 1, 2::bigint);
-  insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
-  values (v_id2, v_t - interval '1 hour', v_actor, 'entry.update', 'entry', v_subj, v_h1, v_h2, 1, 2);
+    -- Row 1: at = T, seq = 1
+    v_h1 := private.audit_event_hash(v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, 1, 1::bigint);
+    insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
+    values (v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, v_h1, 1, 1);
 
-  -- Row 3: at = T - 2 hours (decreasing at), seq = 3
-  v_h3 := private.audit_event_hash(v_id3, v_t - interval '2 hours', v_actor, 'entry.share', 'entry', v_subj, v_h2, 1, 3::bigint);
-  insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
-  values (v_id3, v_t - interval '2 hours', v_actor, 'entry.share', 'entry', v_subj, v_h2, v_h3, 1, 3);
+    -- Row 2: at = T - 1 hour (decreasing at), seq = 2
+    v_h2 := private.audit_event_hash(v_id2, v_t - interval '1 hour', v_actor, 'entry.update', 'entry', v_subj, v_h1, 1, 2::bigint);
+    insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
+    values (v_id2, v_t - interval '1 hour', v_actor, 'entry.update', 'entry', v_subj, v_h1, v_h2, 1, 2);
+
+    -- Row 3: at = T - 2 hours (decreasing at), seq = 3
+    v_h3 := private.audit_event_hash(v_id3, v_t - interval '2 hours', v_actor, 'entry.share', 'entry', v_subj, v_h2, 1, 3::bigint);
+    insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
+    values (v_id3, v_t - interval '2 hours', v_actor, 'entry.share', 'entry', v_subj, v_h2, v_h3, 1, 3);
+
+    raise exception 'RESULT:%', private.verify_audit_events()::text;
+  exception when raise_exception then
+    get stacked diagnostics v_message = message_text;
+    if left(v_message, 7) = 'RESULT:' then
+      return substring(v_message from 8);
+    end if;
+    raise;
+  end;
 end $$;
 
 select is(
-  private.verify_audit_events(),
-  true,
+  pg_temp.audit_clock_independence_result(),
+  'true'::text,
   'chain with decreasing at timestamps (clock independence) verifies true'
 );
 
-rollback to savepoint test_clock_independence;
-
 -- (c) Tie independence: two valid rows with same at and larger id first by seq
-savepoint test_tie_independence;
-
-alter table private.audit_events disable trigger user;
-delete from private.audit_events;
-alter table private.audit_events enable trigger user;
-
-do $$
+create function pg_temp.audit_tie_independence_result() returns text
+language plpgsql as $$
 declare
   v_actor uuid := 'a0000000-0000-0000-0000-000000000001'::uuid;
   v_subj uuid := 'e0000000-0000-0000-0000-000000000001'::uuid;
@@ -459,25 +483,38 @@ declare
   v_genesis text := '0000000000000000000000000000000000000000000000000000000000000000';
   v_h1 text;
   v_h2 text;
+  v_message text;
 begin
-  -- Row 1: larger UUID, seq = 1
-  v_h1 := private.audit_event_hash(v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, 1, 1::bigint);
-  insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
-  values (v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, v_h1, 1, 1);
+  begin
+    alter table private.audit_events disable trigger user;
+    delete from private.audit_events;
+    alter table private.audit_events enable trigger user;
 
-  -- Row 2: smaller UUID, same at timestamp, seq = 2
-  v_h2 := private.audit_event_hash(v_id2, v_t, v_actor, 'entry.update', 'entry', v_subj, v_h1, 1, 2::bigint);
-  insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
-  values (v_id2, v_t, v_actor, 'entry.update', 'entry', v_subj, v_h1, v_h2, 1, 2);
+    -- Row 1: larger UUID, seq = 1
+    v_h1 := private.audit_event_hash(v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, 1, 1::bigint);
+    insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
+    values (v_id1, v_t, v_actor, 'entry.read', 'entry', v_subj, v_genesis, v_h1, 1, 1);
+
+    -- Row 2: smaller UUID, same at timestamp, seq = 2
+    v_h2 := private.audit_event_hash(v_id2, v_t, v_actor, 'entry.update', 'entry', v_subj, v_h1, 1, 2::bigint);
+    insert into private.audit_events (id, at, actor_id, action, subject_type, subject_id, prev_hash, hash, hash_version, seq)
+    values (v_id2, v_t, v_actor, 'entry.update', 'entry', v_subj, v_h1, v_h2, 1, 2);
+
+    raise exception 'RESULT:%', private.verify_audit_events()::text;
+  exception when raise_exception then
+    get stacked diagnostics v_message = message_text;
+    if left(v_message, 7) = 'RESULT:' then
+      return substring(v_message from 8);
+    end if;
+    raise;
+  end;
 end $$;
 
 select is(
-  private.verify_audit_events(),
-  true,
+  pg_temp.audit_tie_independence_result(),
+  'true'::text,
   'chain with identical at and inverted id order (tie independence) verifies true'
 );
-
-rollback to savepoint test_tie_independence;
 
 reset role;
 select * from finish();
