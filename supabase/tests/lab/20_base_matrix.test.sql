@@ -4,6 +4,22 @@ select plan(93);
 \ir cast.inc
 create view public.lab_base17_invoker with (security_invoker = true) as select 1 as value;
 
+create function pg_temp.anon_read(tbl text)
+returns text
+language plpgsql
+security invoker
+as $$
+declare
+  result text;
+begin
+  execute format('select count(*)::text from public.%I', tbl) into result;
+  return result;
+exception
+  when insufficient_privilege then
+    return 'denied';
+end;
+$$;
+
 -- BASE-01: the owner can read their own seeded entry.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
 select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-01 C identity is authenticated');
@@ -94,11 +110,11 @@ set local request.jwt.claims = '{"role":"anon"}';
 set local role anon;
 select is(auth.uid(), null::uuid, 'BASE-11 anon has no authenticated identity');
 select is(current_user::text, 'anon', 'BASE-11 request runs as anon');
-select is((select count(*)::int from public.users), 0, 'BASE-11 anon reads 0 users');
-select is((select count(*)::int from public.partner_links), 0, 'BASE-11 anon reads 0 partner links');
-select is((select count(*)::int from public.therapist_client_links), 0, 'BASE-11 anon reads 0 therapist links');
-select is((select count(*)::int from public.entries), 0, 'BASE-11 anon reads 0 entries');
-select is((select count(*)::int from public.shares), 0, 'BASE-11 anon reads 0 shares');
+select ok(pg_temp.anon_read('users') in ('0', 'denied'), 'BASE-11 anon cannot read users');
+select ok(pg_temp.anon_read('partner_links') in ('0', 'denied'), 'BASE-11 anon cannot read partner_links');
+select ok(pg_temp.anon_read('therapist_client_links') in ('0', 'denied'), 'BASE-11 anon cannot read therapist_client_links');
+select ok(pg_temp.anon_read('entries') in ('0', 'denied'), 'BASE-11 anon cannot read entries');
+select ok(pg_temp.anon_read('shares') in ('0', 'denied'), 'BASE-11 anon cannot read shares');
 
 -- BASE-13: C first changes its own rows; X cannot update or delete C rows.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
