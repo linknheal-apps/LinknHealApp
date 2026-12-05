@@ -1,12 +1,12 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all required CI checks passed for commit 1095d83.
+Cards A to H are merged to main; main is at 75ae6c4 (PR #31).
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
@@ -18,6 +18,12 @@ Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all require
 - PR #19: Card B - BASE-02, BASE-04, BASE-08 with controls (c6f52e0)
 - PR #20: Card C - mutants MUT-01, MUT-02 (5a05aae)
 - PR #23: Card D - mutant verdicts, derived baseline, roadmap in lab and CI (0d5aed9)
+- PR #25: Card E - seed in cast.inc, manifest, control gate (32e1dc6)
+- PR #27: lint-tests and scan-bundle (fdeb3c0)
+- PR #28: Card F - BASE matrix (d69de2a)
+- PR #29: lint rules and docs/lab/README.md (36cc402)
+- PR #30: Card G - 08_audit_events assertion count (4624987)
+- PR #31: Card H - lint-tests runs in the required db-tests.yml (75ae6c4)
 
 ## Verified (with evidence)
 - PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
@@ -27,6 +33,8 @@ Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all require
 - Mutant logic unit tests: node --test scripts/mutate-logic.test.mjs, 14 passed (the CI step ran green; the count was not seen in the CI log).
 - PR #20 Lab run 46505228277: success. TAP: 17 + 44 = 61 ok, 0 not ok.
 - PR #25 Card E-FIX, commit 1095d83: Lab run #15 (47270560300) PASS; CTL-01 17, CTL-02 28, CTL-03 18; MUT-01 KILLED (8 assertions), MUT-02 KILLED (2 assertions). DB privacy run #137 (47270560301) and Evidence checks run #25 (47270560213) both PASS; each reported `Files=15, Tests=255` and `Result: PASS`.
+- PR #28 final head 0e7722a: DB privacy run 156, Lab run 26, Evidence run 34 all PASS, 363 pgTAP tests, MUT-01 and MUT-02 KILLED (reported by the owner; not re-checked by Codex).
+- PR #31 had all 5 checks green (owner screenshot); the "Lint SQL tests" log line was not read.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 
@@ -42,9 +50,9 @@ Card D is merged to main (PR #23, 0d5aed9). Card E-FIX is on PR #25; all require
 - Spec (docs/adversarial-lab.md): DIRTY exists in code but not in the spec; MASKED is undefined and not implemented; BASELINE behavior was added by Card D.
 
 ## Side items
-- 08_audit_events.test.sql: plan(45) but 42 ran, shown ok.
 - BASE-04: therapist reads 0 today, differs from the golden table.
 - Check the rejection reason of BASE-08 "D forges share on C priv".
+- 01_meta.test.sql prints WARN "plan not countable (set-returning assertion)" by design; pg_prove checks it at run time.
 
 ## Next
 1. Decide the spec updates (DIRTY, MASKED, BASELINE).
