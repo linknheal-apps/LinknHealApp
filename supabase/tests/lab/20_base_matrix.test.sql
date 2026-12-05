@@ -20,6 +20,48 @@ exception
 end;
 $$;
 
+create function pg_temp.update_entry_rows(p_entry_id uuid)
+returns integer
+language plpgsql
+security invoker
+as $$
+declare
+  n integer;
+begin
+  execute 'update public.entries set body = ''{}'' where id = $1' using p_entry_id;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+create function pg_temp.delete_entry_rows(p_entry_id uuid)
+returns integer
+language plpgsql
+security invoker
+as $$
+declare
+  n integer;
+begin
+  execute 'delete from public.entries where id = $1' using p_entry_id;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+create function pg_temp.delete_share_rows(p_entry_id uuid)
+returns integer
+language plpgsql
+security invoker
+as $$
+declare
+  n integer;
+begin
+  execute 'delete from public.shares where entry_id = $1' using p_entry_id;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
 -- BASE-01: the owner can read their own seeded entry.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
 select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-01 C identity is authenticated');
@@ -125,8 +167,8 @@ select lives_ok($$delete from public.entries where id = 'e3000000-0000-0000-0000
 select tests.authenticate('e0000000-0000-0000-0000-000000000004');
 select is(auth.uid(), 'e0000000-0000-0000-0000-000000000004'::uuid, 'BASE-13 X identity is authenticated');
 select is(current_user::text, 'authenticated', 'BASE-13 X runs as authenticated');
-select is((with changed as (update public.entries set body = '{}' where id = 'e2000000-0000-0000-0000-000000000102' returning 1) select count(*)::int from changed), 0, 'BASE-13 cross-user UPDATE affects 0 rows');
-select is((with removed as (delete from public.entries where id = 'e2000000-0000-0000-0000-000000000102' returning 1) select count(*)::int from removed), 0, 'BASE-13 cross-user DELETE affects 0 rows');
+select is(pg_temp.update_entry_rows('e2000000-0000-0000-0000-000000000102'::uuid), 0, 'BASE-13 cross-user UPDATE affects 0 rows');
+select is(pg_temp.delete_entry_rows('e2000000-0000-0000-0000-000000000102'::uuid), 0, 'BASE-13 cross-user DELETE affects 0 rows');
 
 -- BASE-14: C can insert its own row; X cannot forge C as owner_id.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
@@ -150,7 +192,7 @@ select tests.authenticate('d0000000-0000-0000-0000-000000000002');
 select is(auth.uid(), 'd0000000-0000-0000-0000-000000000002'::uuid, 'BASE-15 D identity is authenticated');
 select is(current_user::text, 'authenticated', 'BASE-15 D runs as authenticated');
 select throws_ok($$update public.shares set shared_with_user_id = 'e0000000-0000-0000-0000-000000000004' where entry_id = 'e3000000-0000-0000-0000-000000000103'$$, '42501', 'permission denied for table shares', 'BASE-15 D cannot edit a share');
-select is((with removed as (delete from public.shares where entry_id = 'e3000000-0000-0000-0000-000000000103' returning 1) select count(*)::int from removed), 0, 'BASE-15 non-owner cannot delete a share');
+select is(pg_temp.delete_share_rows('e3000000-0000-0000-0000-000000000103'::uuid), 0, 'BASE-15 non-owner cannot delete a share');
 
 -- BASE-16: all public base tables have row security enabled and forced.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
