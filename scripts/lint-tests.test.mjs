@@ -153,3 +153,171 @@ test('missing folder fails closed with non-zero exit', () => {
   assert.notEqual(cli.status, 0);
   assert.match(cli.stderr, /FAIL:/);
 });
+
+test('planted file with assertion inside rolled-back savepoint is caught with file:line', () => {
+  const dir = makeTempDir('lint-tests-savepoint-');
+  try {
+    const file = path.join(dir, '04_savepoint.test.sql');
+    fs.writeFileSync(
+      file,
+      [
+        'begin;',
+        'select plan(4);',
+        "select is(1, 1, 'before savepoint');",
+        'savepoint sp_tamper;',
+        "select ok(1 = 1, 'lost assertion');",
+        "select results_eq('select 1', 'select 1', 'also lost');",
+        'rollback to savepoint sp_tamper;',
+        "select has_table('public', 'entries', 'after rollback to savepoint');",
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.rule}`),
+      [
+        '5:assertion inside rolled-back savepoint',
+        '6:assertion inside rolled-back savepoint',
+      ],
+    );
+
+    const cli = runCli([dir]);
+    assert.notEqual(cli.status, 0);
+    assert.match(cli.stdout, /04_savepoint\.test\.sql:5: assertion inside rolled-back savepoint/);
+    assert.match(cli.stdout, /04_savepoint\.test\.sql:6: assertion inside rolled-back savepoint/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planted files with plan(N) greater or smaller than top-level assertion count are caught with counted number', () => {
+  const dir = makeTempDir('lint-tests-plan-mismatch-');
+  try {
+    const overFile = path.join(dir, '05_plan_over.test.sql');
+    fs.writeFileSync(
+      overFile,
+      [
+        'begin;',
+        'select plan(5);',
+        "select is(1, 1, 'one');",
+        "select throws_ok($$select is(1, 1, 'nested in string')$$, '42501', null, 'two');",
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const underFile = path.join(dir, '06_plan_under.test.sql');
+    fs.writeFileSync(
+      underFile,
+      [
+        'begin;',
+        'select plan(1);',
+        "select is(1, 1, 'one');",
+        "select isnt(1, 2, 'two');",
+        "select lives_ok('select 1', 'three');",
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(
+      findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
+      [
+        '05_plan_over.test.sql:2:plan mismatch (planned 5, counted 2)',
+        '06_plan_under.test.sql:2:plan mismatch (planned 1, counted 3)',
+      ],
+    );
+
+    const cli = runCli([dir]);
+    assert.notEqual(cli.status, 0);
+    assert.match(cli.stdout, /05_plan_over\.test\.sql:2: plan mismatch.*2/);
+    assert.match(cli.stdout, /06_plan_under\.test\.sql:2: plan mismatch.*3/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planted unnest file with correct plan exits 0 with WARN and uncountable summary line', () => {
+  const dir = makeTempDir('lint-tests-unnest-ok-');
+  try {
+    const file = path.join(dir, '07_unnest_ok.test.sql');
+    fs.writeFileSync(
+      file,
+      [
+        'begin;',
+        'select plan(3);',
+        "select is(1, 1, 'plain check');",
+        "select ok(t > 0, 'positive ' || t)",
+        'from unnest(array[1, 2]) as t;',
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(findings, [
+      {
+        file: '07_unnest_ok.test.sql',
+        line: 2,
+        rule: 'plan not countable (set-returning assertion)',
+        severity: 'WARN',
+      },
+    ]);
+
+    const cli = runCli([dir]);
+    assert.equal(cli.status, 0);
+    assert.match(
+      cli.stdout,
+      /WARN 07_unnest_ok\.test\.sql:2: plan not countable \(set-returning assertion\)/,
+    );
+    assert.match(cli.stdout, /1 file\(s\) with uncountable plan/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planted unnest file with three plain assertions exceeding plan(2) fails with exit 1', () => {
+  const dir = makeTempDir('lint-tests-unnest-extra-');
+  try {
+    const file = path.join(dir, '08_unnest_mismatch.test.sql');
+    fs.writeFileSync(
+      file,
+      [
+        'begin;',
+        'select plan(2);',
+        "select is(1, 1, 'plain one');",
+        "select is(2, 2, 'plain two');",
+        "select is(3, 3, 'plain three');",
+        "select ok(t > 0, 'positive ' || t) from unnest(array[1, 2]) as t;",
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(findings, [
+      {
+        file: '08_unnest_mismatch.test.sql',
+        line: 2,
+        rule: 'plan mismatch (planned 2, at least 3 countable)',
+      },
+    ]);
+
+    const cli = runCli([dir]);
+    assert.equal(cli.status, 1);
+    assert.match(
+      cli.stdout,
+      /08_unnest_mismatch\.test\.sql:2: plan mismatch \(planned 2, at least 3 countable\)/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
