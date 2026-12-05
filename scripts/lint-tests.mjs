@@ -34,6 +34,7 @@ const TOP_LEVEL_ASSERTION_LINE_RE = new RegExp(
   `^[ \\t]*select\\s+(?:${TOP_LEVEL_CALL_NAMES.join('|')})\\s*\\(`,
   'i',
 );
+const SET_RETURNING_SOURCE_RE = /\bfrom\s+unnest\s*\(|\bgenerate_series\s*\(/i;
 const SAVEPOINT_RE = /^[ \t]*savepoint\s+([a-z_][a-z0-9_$]*)\b/i;
 const ROLLBACK_TO_SAVEPOINT_RE = /^[ \t]*rollback\s+(?:(?:work|transaction)\s+)?to\s+(?:savepoint\s+)?([a-z_][a-z0-9_$]*)\b/i;
 const RELEASE_SAVEPOINT_RE = /^[ \t]*release\s+(?:savepoint\s+)?([a-z_][a-z0-9_$]*)\b/i;
@@ -270,14 +271,29 @@ function findAssertionsInRolledBackSavepoints(masked, fileLabel) {
   return findings;
 }
 
-function countTopLevelAssertions(masked) {
-  let count = 0;
-  for (const line of masked.split(/\r?\n/)) {
-    if (TOP_LEVEL_ASSERTION_LINE_RE.test(line)) {
-      count += 1;
+function analyzeTopLevelAssertions(masked) {
+  let counted = 0;
+  let plainCounted = 0;
+  let hasSetReturning = false;
+
+  for (const stmt of masked.split(';')) {
+    let stmtAssertions = 0;
+    for (const line of stmt.split(/\r?\n/)) {
+      if (TOP_LEVEL_ASSERTION_LINE_RE.test(line)) {
+        stmtAssertions += 1;
+      }
+    }
+    if (stmtAssertions > 0) {
+      counted += stmtAssertions;
+      if (SET_RETURNING_SOURCE_RE.test(stmt)) {
+        hasSetReturning = true;
+      } else {
+        plainCounted += stmtAssertions;
+      }
     }
   }
-  return count;
+
+  return { counted, plainCounted, hasSetReturning };
 }
 
 export function lintSqlSource(source, fileLabel) {
@@ -315,8 +331,23 @@ export function lintSqlSource(source, fileLabel) {
     });
   } else {
     const planned = Number(planMatch[1]);
-    const counted = countTopLevelAssertions(masked);
-    if (planned !== counted) {
+    const { counted, plainCounted, hasSetReturning } = analyzeTopLevelAssertions(masked);
+    if (hasSetReturning) {
+      if (plainCounted > planned) {
+        findings.push({
+          file: fileLabel,
+          line: lineNumberAt(masked, planMatch.index),
+          rule: `plan mismatch (planned ${planned}, at least ${plainCounted} countable)`,
+        });
+      } else {
+        findings.push({
+          file: fileLabel,
+          line: lineNumberAt(masked, planMatch.index),
+          rule: 'plan not countable (set-returning assertion)',
+          severity: 'WARN',
+        });
+      }
+    } else if (planned !== counted) {
       findings.push({
         file: fileLabel,
         line: lineNumberAt(masked, planMatch.index),
@@ -360,11 +391,31 @@ function main() {
     process.exit(1);
   }
 
-  if (result.findings.length > 0) {
-    for (const f of result.findings) {
-      process.stdout.write(`${f.file}:${f.line}: ${f.rule}\n`);
+  const errors = result.findings.filter((f) => f.severity !== 'WARN');
+  const warns = result.findings.filter((f) => f.severity === 'WARN');
+  const uncountableFiles = new Set(
+    warns
+      .filter((f) => f.rule === 'plan not countable (set-returning assertion)')
+      .map((f) => f.file),
+  ).size;
+
+  for (const f of result.findings) {
+    const prefix = f.severity === 'WARN' ? 'WARN ' : '';
+    process.stdout.write(`${prefix}${f.file}:${f.line}: ${f.rule}\n`);
+  }
+
+  if (errors.length > 0) {
+    if (uncountableFiles > 0) {
+      process.stdout.write(`WARN: ${uncountableFiles} file(s) with uncountable plan\n`);
     }
     process.exit(1);
+  }
+
+  if (uncountableFiles > 0) {
+    process.stdout.write(
+      `LINT OK: ${result.files.length} SQL file(s), 0 errors, ${uncountableFiles} file(s) with uncountable plan\n`,
+    );
+    return;
   }
 
   process.stdout.write(`LINT OK: ${result.files.length} SQL file(s), 0 findings\n`);

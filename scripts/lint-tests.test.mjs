@@ -242,3 +242,82 @@ test('planted files with plan(N) greater or smaller than top-level assertion cou
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('planted unnest file with correct plan exits 0 with WARN and uncountable summary line', () => {
+  const dir = makeTempDir('lint-tests-unnest-ok-');
+  try {
+    const file = path.join(dir, '07_unnest_ok.test.sql');
+    fs.writeFileSync(
+      file,
+      [
+        'begin;',
+        'select plan(3);',
+        "select is(1, 1, 'plain check');",
+        "select ok(t > 0, 'positive ' || t)",
+        'from unnest(array[1, 2]) as t;',
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(findings, [
+      {
+        file: '07_unnest_ok.test.sql',
+        line: 2,
+        rule: 'plan not countable (set-returning assertion)',
+        severity: 'WARN',
+      },
+    ]);
+
+    const cli = runCli([dir]);
+    assert.equal(cli.status, 0);
+    assert.match(
+      cli.stdout,
+      /WARN 07_unnest_ok\.test\.sql:2: plan not countable \(set-returning assertion\)/,
+    );
+    assert.match(cli.stdout, /1 file\(s\) with uncountable plan/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('planted unnest file with three plain assertions exceeding plan(2) fails with exit 1', () => {
+  const dir = makeTempDir('lint-tests-unnest-extra-');
+  try {
+    const file = path.join(dir, '08_unnest_mismatch.test.sql');
+    fs.writeFileSync(
+      file,
+      [
+        'begin;',
+        'select plan(2);',
+        "select is(1, 1, 'plain one');",
+        "select is(2, 2, 'plain two');",
+        "select is(3, 3, 'plain three');",
+        "select ok(t > 0, 'positive ' || t) from unnest(array[1, 2]) as t;",
+        'rollback;',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { findings } = lintTestsDir(dir);
+    assert.deepEqual(findings, [
+      {
+        file: '08_unnest_mismatch.test.sql',
+        line: 2,
+        rule: 'plan mismatch (planned 2, at least 3 countable)',
+      },
+    ]);
+
+    const cli = runCli([dir]);
+    assert.equal(cli.status, 1);
+    assert.match(
+      cli.stdout,
+      /08_unnest_mismatch\.test\.sql:2: plan mismatch \(planned 2, at least 3 countable\)/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
