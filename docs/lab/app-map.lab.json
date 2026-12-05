@@ -21,7 +21,7 @@
       "id": "L-01", "group": "Step 1: foundations",
       "name": "Cast seed (A to Z + DR1), fixture manifest, control gate that aborts the run, sentinels",
       "depends_on": ["L-00"], "blocked_by": [],
-      "files": ["seed/cast.sql", "seed/manifest.json", "scripts/control-gate.mjs"],
+      "files": ["supabase/tests/lab/cast.inc", "seed/manifest.json", "scripts/control-gate.mjs"],
       "tests": ["CTL-01"], "requires_mutation_kill": []
     },
     {
