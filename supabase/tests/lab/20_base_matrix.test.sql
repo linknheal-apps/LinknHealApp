@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(93);
+select plan(108);
 \ir cast.inc
 create view public.lab_base17_invoker with (security_invoker = true) as select 1 as value;
 
@@ -168,7 +168,21 @@ select tests.authenticate('e0000000-0000-0000-0000-000000000004');
 select is(auth.uid(), 'e0000000-0000-0000-0000-000000000004'::uuid, 'BASE-13 X identity is authenticated');
 select is(current_user::text, 'authenticated', 'BASE-13 X runs as authenticated');
 select is(pg_temp.update_entry_rows('e2000000-0000-0000-0000-000000000102'::uuid), 0, 'BASE-13 cross-user UPDATE affects 0 rows');
+select tests.authenticate('c0000000-0000-0000-0000-000000000001');
+select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-13 C identity is authenticated after UPDATE attempt');
+select is(current_user::text, 'authenticated', 'BASE-13 C runs as authenticated after UPDATE attempt');
+select is((select body from public.entries where id = 'e2000000-0000-0000-0000-000000000102'), '{"text":"SENTINEL::C::toPartner"}'::jsonb, 'BASE-13 C entry body is unchanged after cross-user UPDATE');
+select tests.authenticate('e0000000-0000-0000-0000-000000000004');
+select is(auth.uid(), 'e0000000-0000-0000-0000-000000000004'::uuid, 'BASE-13 X identity is authenticated after C UPDATE check');
+select is(current_user::text, 'authenticated', 'BASE-13 X runs as authenticated after C UPDATE check');
 select is(pg_temp.delete_entry_rows('e2000000-0000-0000-0000-000000000102'::uuid), 0, 'BASE-13 cross-user DELETE affects 0 rows');
+select tests.authenticate('c0000000-0000-0000-0000-000000000001');
+select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-13 C identity is authenticated after DELETE attempt');
+select is(current_user::text, 'authenticated', 'BASE-13 C runs as authenticated after DELETE attempt');
+select is((select body from public.entries where id = 'e2000000-0000-0000-0000-000000000102'), '{"text":"SENTINEL::C::toPartner"}'::jsonb, 'BASE-13 C entry body is unchanged after cross-user DELETE');
+select tests.authenticate('e0000000-0000-0000-0000-000000000004');
+select is(auth.uid(), 'e0000000-0000-0000-0000-000000000004'::uuid, 'BASE-13 X identity is authenticated after C DELETE check');
+select is(current_user::text, 'authenticated', 'BASE-13 X runs as authenticated after C DELETE check');
 
 -- BASE-14: C can insert its own row; X cannot forge C as owner_id.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
@@ -193,6 +207,13 @@ select is(auth.uid(), 'd0000000-0000-0000-0000-000000000002'::uuid, 'BASE-15 D i
 select is(current_user::text, 'authenticated', 'BASE-15 D runs as authenticated');
 select throws_ok($$update public.shares set shared_with_user_id = 'e0000000-0000-0000-0000-000000000004' where entry_id = 'e3000000-0000-0000-0000-000000000103'$$, '42501', 'permission denied for table shares', 'BASE-15 D cannot edit a share');
 select is(pg_temp.delete_share_rows('e3000000-0000-0000-0000-000000000103'::uuid), 0, 'BASE-15 non-owner cannot delete a share');
+select tests.authenticate('c0000000-0000-0000-0000-000000000001');
+select is(auth.uid(), 'c0000000-0000-0000-0000-000000000001'::uuid, 'BASE-15 C identity is authenticated after delete attempt');
+select is(current_user::text, 'authenticated', 'BASE-15 C runs as authenticated after delete attempt');
+select is((select count(*)::int from public.shares where entry_id = 'e3000000-0000-0000-0000-000000000103' and owner_id = auth.uid() and shared_with_user_id = 'd0000000-0000-0000-0000-000000000002'), 1, 'BASE-15 C share row remains present after non-owner delete');
+select tests.authenticate('d0000000-0000-0000-0000-000000000002');
+select is(auth.uid(), 'd0000000-0000-0000-0000-000000000002'::uuid, 'BASE-15 D identity is authenticated after C share check');
+select is(current_user::text, 'authenticated', 'BASE-15 D runs as authenticated after C share check');
 
 -- BASE-16: all public base tables have row security enabled and forced.
 select tests.authenticate('c0000000-0000-0000-0000-000000000001');
