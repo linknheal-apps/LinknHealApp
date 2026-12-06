@@ -6,6 +6,7 @@ import { checkBaseline, classifyAttack, parseTap, restoredGreen, snapshotsMatch 
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '10_thin_slice.test.sql');
+const MATRIX_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '20_base_matrix.test.sql');
 const MUTANTS_DIR = path.join(ROOT, 'scripts', 'lab-mutants');
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 const DB_URL = process.env.LAB_DB_URL || DEFAULT_DB_URL;
@@ -36,8 +37,8 @@ function query(sql) {
   return result.stdout.trim();
 }
 
-function runTest() {
-  const result = psql(['-f', LAB_FILE]);
+function runTest(testFile = LAB_FILE) {
+  const result = psql(['-f', testFile]);
   return { output: `${result.stdout ?? ''}${result.stderr ?? ''}`, status: result.status, error: result.error };
 }
 
@@ -81,7 +82,7 @@ function restorePolicy(snapshot) {
   if (result.error || result.status !== 0) throw new Error(result.stderr || result.error?.message || `psql exited ${result.status}`);
 }
 
-function executeMutant({ id, apply, expected, baselineCount }) {
+function executeMutant({ id, apply, expected, baselineCount, testFile = LAB_FILE, positiveControlNames = [] }) {
   const rows = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'mutations.json'), 'utf8')).mutations;
   let before;
   let beforeFunction;
@@ -104,11 +105,16 @@ function executeMutant({ id, apply, expected, baselineCount }) {
     const changed = !snapshotsMatch(before, after, beforeFunction, afterFunction);
     if (!changed) reason = 'snapshot unchanged; mutant did not apply';
     else {
-      const attacked = runTest();
+      const attacked = runTest(testFile);
       save(`${id}-attack.tap`, attacked.output);
       if (attacked.error || attacked.status !== 0) reason = `attack setup/error: ${attacked.error?.message ?? `psql exit ${attacked.status}`}`;
       else {
-        const verdict = classifyAttack({ parsed: parseTap(attacked.output), expected, controlPrefix: 'CTL-' });
+        const verdict = classifyAttack({
+          parsed: parseTap(attacked.output),
+          expected,
+          controlPrefix: 'CTL-',
+          positiveControlNames,
+        });
         className = verdict.class;
         flipped = verdict.flipped;
         reason = verdict.reason;
@@ -135,7 +141,7 @@ function executeMutant({ id, apply, expected, baselineCount }) {
       }
       if (className !== 'DIRTY') {
         try {
-          const restored = runTest();
+          const restored = runTest(testFile);
           save(`${id}-restored.tap`, restored.output);
           if (!restoredGreen({ parsed: parseTap(restored.output), status: restored.status, baselineCount })) {
             className = 'DIRTY';
@@ -178,6 +184,29 @@ function main() {
   executeMutant({ id: 'MUT-01', apply: path.join(MUTANTS_DIR, 'MUT-01_entries_policy_true.sql'), expected: ['BASE-02', 'BASE-04'], baselineCount: checkedBaseline.baselineCount });
   if (process.exitCode === 5) return;
   executeMutant({ id: 'MUT-02', apply: path.join(MUTANTS_DIR, 'MUT-02_share_entry_no_owner_check.sql'), expected: 'BASE-08', baselineCount: checkedBaseline.baselineCount });
+  if (process.exitCode === 5) return;
+
+  const matrixBaseline = runTest(MATRIX_FILE);
+  save('MUT-03-unmutated-before.tap', matrixBaseline.output);
+  const checkedMatrixBaseline = checkBaseline({ parsed: parseTap(matrixBaseline.output), status: matrixBaseline.status });
+  if (!checkedMatrixBaseline.green) {
+    const rows = JSON.parse(fs.readFileSync(path.join(OUT_DIR, 'mutations.json'), 'utf8')).mutations;
+    const reason = `matrix baseline not green: ${checkedMatrixBaseline.reason}`;
+    rows.push({ id: 'MUT-03', class: 'INVALID', flipped: '', reason });
+    record(rows);
+    process.stdout.write(`MUT-03: INVALID - ${reason}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  executeMutant({
+    id: 'MUT-03',
+    apply: path.join(MUTANTS_DIR, 'MUT-03_share_entry_no_link_check.sql'),
+    expected: 'BASE-09',
+    baselineCount: checkedMatrixBaseline.baselineCount,
+    testFile: MATRIX_FILE,
+    positiveControlNames: ['BASE-09 C shares with linked D'],
+  });
 }
 
 main();
