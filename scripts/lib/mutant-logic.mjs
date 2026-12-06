@@ -30,7 +30,7 @@ export function flippedIds(parsed, expectedIds) {
   ]));
 }
 
-export function classifyAttack({ parsed, expected, controlPrefix }) {
+export function classifyAttack({ parsed, expected, controlPrefix, positiveControlNames = [] }) {
   const expectedIds = Array.isArray(expected) ? expected : [expected];
   const control = parsed.find((assertion) => !assertion.ok && assertion.name.startsWith(controlPrefix));
   const flippedNames = parsed
@@ -39,6 +39,13 @@ export function classifyAttack({ parsed, expected, controlPrefix }) {
   const flipped = flippedNames.join('; ');
   if (control) {
     return { class: 'INVALID', flipped, reason: `control assertion flipped under mutant: ${control.name}` };
+  }
+  const failedPositiveControl = positiveControlNames.find((name) => {
+    const assertion = parsed.find((item) => item.name.startsWith(name));
+    return !assertion?.ok;
+  });
+  if (failedPositiveControl) {
+    return { class: 'INVALID', flipped, reason: `positive control missing or flipped under mutant: ${failedPositiveControl}` };
   }
   const results = flippedIds(parsed, expectedIds);
   const missing = expectedIds.filter((id) => !results[id]);

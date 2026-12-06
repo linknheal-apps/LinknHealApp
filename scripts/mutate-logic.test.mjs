@@ -31,6 +31,38 @@ test('D1 string expected ID flipped => KILLED', () => {
   assert.equal(classifyAttack({ parsed: parseTap('not ok 1 - BASE-08 share forged\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'KILLED');
 });
 
+test('D3 MUT-03 BASE-09 rejection flips while linked-share positive control and CTLs stay green', () => {
+  const parsed = parseTap(tap([
+    'ok 1 - BASE-09 C shares with linked D',
+    'not ok 2 - BASE-09 C cannot share with unlinked X',
+    'ok 3 - CTL-02 authenticated positive control',
+  ]));
+  assert.deepEqual(classifyAttack({
+    parsed,
+    expected: 'BASE-09',
+    controlPrefix: 'CTL-',
+    positiveControlNames: ['BASE-09 C shares with linked D'],
+  }), {
+    class: 'KILLED',
+    flipped: 'BASE-09 C cannot share with unlinked X',
+    reason: null,
+  });
+});
+
+test('D3 MUT-03 flipped linked-share positive control is INVALID', () => {
+  const parsed = parseTap(tap([
+    'not ok 1 - BASE-09 C shares with linked D',
+    'not ok 2 - BASE-09 C cannot share with unlinked X',
+    'ok 3 - CTL-02 authenticated positive control',
+  ]));
+  assert.equal(classifyAttack({
+    parsed,
+    expected: 'BASE-09',
+    controlPrefix: 'CTL-',
+    positiveControlNames: ['BASE-09 C shares with linked D'],
+  }).class, 'INVALID');
+});
+
 test('D1 no expected IDs flipped => SURVIVED', () => {
   assert.equal(classifyAttack({ parsed: parseTap('ok 1 - BASE-08 share safe\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'SURVIVED');
 });
