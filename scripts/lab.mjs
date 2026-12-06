@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { scanEvidenceDir } from './scan-evidence.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
-const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'CTL-03', 'BASE-02', 'BASE-04', 'BASE-08'];
+const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'CTL-03', 'BASE-02', 'BASE-04', 'BASE-08', 'SUR-17'];
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
 function outputLine(message) {
@@ -127,7 +129,7 @@ function evidenceContext() {
   return { runAt, gitSha, evidenceDir, dirty };
 }
 
-function writeEvidence(context, { verdict, tests, assertionCounts }) {
+function writeEvidence(context, { verdict, tests, assertionCounts, publishLatest = true }) {
   const hash = migrationHash();
   const results = {
     tests,
@@ -158,12 +160,29 @@ function writeEvidence(context, { verdict, tests, assertionCounts }) {
   ].join('\n');
   fs.writeFileSync(path.join(context.evidenceDir, 'SUMMARY.md'), summary, 'utf8');
 
-  if (verdict === 'PASS' || verdict === 'FAIL') {
+  if (publishLatest && (verdict === 'PASS' || verdict === 'FAIL')) {
     const latest = path.join(ROOT, 'evidence', 'latest');
     fs.rmSync(latest, { recursive: true, force: true });
     fs.cpSync(context.evidenceDir, latest, { recursive: true });
   }
   return context.evidenceDir;
+}
+
+function evidenceScanControl() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-sur17-control-'));
+  try {
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const header = encode({ alg: 'none', typ: 'JWT' });
+    const payload = encode({ role: 'anon' });
+    const signature = Buffer.from('synthetic-control-signature').toString('base64url');
+    const fakeToken = `${header}.${payload}.${signature}`;
+    fs.writeFileSync(path.join(dir, 'control.txt'), `Authorization: Bearer ${fakeToken}\n`, 'utf8');
+    return scanEvidenceDir(dir).hits.length > 0;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function localHost(dbUrl) {
@@ -290,6 +309,7 @@ function main() {
   }
 
   for (const id of EXPECTED_IDS) {
+    if (id === 'SUR-17') continue;
     if (!testStatuses.has(id)) {
       incomplete = true;
       outputLine(`INCOMPLETE: missing expected ID ${id}`);
@@ -297,6 +317,22 @@ function main() {
   }
 
   const tests = [...testStatuses.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, ok]) => ({ id, status: ok ? 'pass' : 'fail' }));
+  const provisionalVerdict = tests.some((test) => test.status === 'fail') ? 'FAIL' : incomplete ? 'INCOMPLETE' : 'PASS';
+  writeEvidence(context, { verdict: provisionalVerdict, tests, assertionCounts, publishLatest: false });
+
+  let scanOk = evidenceScanControl();
+  if (!scanOk) outputLine('SUR-17 FAIL: evidence scanner positive control was not detected');
+  try {
+    const scan = scanEvidenceDir(context.evidenceDir);
+    if (scan.hits.length) {
+      scanOk = false;
+      for (const hit of scan.hits) outputLine(`SUR-17 HIT: ${hit.file}:${hit.line}: ${hit.label}`);
+    }
+  } catch (error) {
+    scanOk = false;
+    outputLine(`SUR-17 FAIL: evidence scan could not complete: ${safeText(error.message, dbUrl)}`);
+  }
+  tests.push({ id: 'SUR-17', status: scanOk ? 'pass' : 'fail' });
   const hasFailure = tests.some((test) => test.status === 'fail');
   const verdict = hasFailure ? 'FAIL' : incomplete ? 'INCOMPLETE' : 'PASS';
   const evidenceDir = writeEvidence(context, { verdict, tests, assertionCounts });
