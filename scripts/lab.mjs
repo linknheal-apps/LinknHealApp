@@ -269,18 +269,14 @@ async function main() {
   }
 
   const dbUrl = process.env.LAB_DB_URL || DEFAULT_DB_URL;
-  const context = evidenceContext();
   if (!localHost(dbUrl)) {
-    const tests = [{ id: 'SUR-16', status: 'fail' }];
-    fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
-    fs.writeFileSync(path.join(context.evidenceDir, 'order.txt'), 'SUR-16 failed: database URL is not local; scratch control refused\n', 'utf8');
-    writeEvidence(context, { verdict: 'FAIL', tests, assertionCounts: {} });
-    outputSur16Unavailable('database URL is not local; scratch control refused');
+    outputLine('REFUSED: non-local database');
     process.exitCode = 4;
     return;
   }
 
   const preflight = psqlPreflight(dbUrl);
+  const context = evidenceContext();
   if (!preflight.ok) {
     const verdict = 'INFRA_DOWN';
     writeEvidence(context, { verdict, tests: [{ id: 'SUR-16', status: 'fail' }], assertionCounts: {} });

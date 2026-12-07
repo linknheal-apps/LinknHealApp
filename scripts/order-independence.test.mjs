@@ -62,6 +62,48 @@ test('SUR-16 non-local database is a failure without running control', async () 
   }
 });
 
+test('SUR-16 evaluation detects reversed TAP order dependence and accepts parity as its positive control', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-parity-'));
+  const files = [path.join(temp, 'suite-a.sql'), path.join(temp, 'suite-b.sql')];
+  const normal = [{ id: 'SUR-16', status: 'pass', count: 2 }];
+  const runEvaluation = async ({ differs, name }) => {
+    const runDir = path.join(temp, name);
+    fs.mkdirSync(path.join(runDir, 'tap-reversed'), { recursive: true });
+    let markerExists = false;
+    const psql = async ({ sql, file }) => {
+      if (sql?.includes('json_agg')) return { status: 0, output: '[]' };
+      if (sql?.startsWith('drop schema')) { markerExists = false; return { status: 0, output: '' }; }
+      if (sql?.includes('to_regnamespace')) return { status: 0, output: 'true' };
+      if (file?.endsWith('suite-a.sql') || file?.endsWith('suite-b.sql')) {
+        const assertion = differs && file.endsWith('suite-b.sql')
+          ? 'not ok 1 - SUR-16 sample assertion'
+          : 'ok 1 - SUR-16 sample assertion';
+        return { status: 0, output: `1..1\n${assertion}\n` };
+      }
+      if (file?.endsWith('a.sql')) { markerExists = true; return { status: 0, output: '' }; }
+      if (file?.endsWith('b.sql')) {
+        return { status: 0, output: markerExists
+          ? '1..1\nnot ok 1 - SUR-16 scratch marker absent\n'
+          : '1..1\nok 1 - SUR-16 scratch marker absent\n' };
+      }
+      return { status: 0, output: '' };
+    };
+    return evaluateOrderIndependence({ files, normal, beforeHash: policyHash([]), dbUrl: 'postgresql://localhost/db', isLocalHost: () => true, psql, runDir });
+  };
+
+  try {
+    const negative = await runEvaluation({ differs: true, name: 'negative' });
+    assert.equal(negative.ok, false);
+    assert.ok(negative.reasons.some((reason) => reason.includes('result parity differs')));
+
+    const positive = await runEvaluation({ differs: false, name: 'positive' });
+    assert.equal(positive.reasons.some((reason) => reason.includes('result parity differs')), false);
+    assert.deepEqual(positive.parity.differences, []);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test('SUR-16 control scratch files are outside the repo and always removed', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-unit-'));
   const seen = [];
