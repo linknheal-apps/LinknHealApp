@@ -5,14 +5,23 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { scanEvidenceDir } from './scan-evidence.mjs';
+import { evaluateOrderIndependence, policyHash } from './order-independence.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
-const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'CTL-03', 'BASE-02', 'BASE-04', 'BASE-08', 'SUR-17'];
+const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'CTL-03', 'BASE-02', 'BASE-04', 'BASE-08', 'SUR-16', 'SUR-17'];
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
 function outputLine(message) {
   process.stdout.write(`${message}\n`);
+}
+
+function outputSur16Unavailable(reason) {
+  outputLine(`SUR-16 ORDER: unavailable | unavailable`);
+  outputLine(`SUR-16 PARITY: 0 IDs compared, 0 differ`);
+  outputLine(`SUR-16 POLICY-HASH: before=unavailable normal=unavailable reversed=unavailable`);
+  outputLine(`SUR-16 CONTROL: NOT detected`);
+  outputLine(`SUR-16 FAIL: ${reason}`);
 }
 
 function run(command, args, options = {}) {
@@ -234,7 +243,7 @@ function parseTap(raw, exitCode) {
   return { assertions, issues, planned };
 }
 
-function main() {
+async function main() {
   let args;
   try {
     args = parseArgs(process.argv.slice(2));
@@ -260,17 +269,22 @@ function main() {
   }
 
   const dbUrl = process.env.LAB_DB_URL || DEFAULT_DB_URL;
+  const context = evidenceContext();
   if (!localHost(dbUrl)) {
-    outputLine('REFUSED: non-local database');
+    const tests = [{ id: 'SUR-16', status: 'fail' }];
+    fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
+    fs.writeFileSync(path.join(context.evidenceDir, 'order.txt'), 'SUR-16 failed: database URL is not local; scratch control refused\n', 'utf8');
+    writeEvidence(context, { verdict: 'FAIL', tests, assertionCounts: {} });
+    outputSur16Unavailable('database URL is not local; scratch control refused');
     process.exitCode = 4;
     return;
   }
 
   const preflight = psqlPreflight(dbUrl);
-  const context = evidenceContext();
   if (!preflight.ok) {
     const verdict = 'INFRA_DOWN';
-    writeEvidence(context, { verdict, tests: [], assertionCounts: {} });
+    writeEvidence(context, { verdict, tests: [{ id: 'SUR-16', status: 'fail' }], assertionCounts: {} });
+    outputSur16Unavailable(`database unavailable: ${preflight.reason}`);
     outputLine(`${verdict}: ${preflight.reason}`);
     process.exitCode = 3;
     return;
@@ -278,7 +292,8 @@ function main() {
 
   const checked = lint(args.lintDir);
   if (!checked.ok) {
-    writeEvidence(context, { verdict: 'FAIL', tests: [], assertionCounts: {} });
+    writeEvidence(context, { verdict: 'FAIL', tests: [{ id: 'SUR-16', status: 'fail' }], assertionCounts: {} });
+    outputSur16Unavailable('baseline SQL lint failed');
     process.exitCode = 1;
     return;
   }
@@ -286,6 +301,17 @@ function main() {
   const testStatuses = new Map();
   const assertionCounts = {};
   let incomplete = false;
+  const psql = async ({ file, sql }) => {
+    const args = ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', dbUrl, ...(file ? ['-f', file] : ['-c', sql])];
+    const result = run('psql', args, { timeout: 120_000 });
+    return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+  };
+  const policySql = `select coalesce(json_agg(json_build_object('schema', n.nspname, 'table', c.relname, 'polname', p.polname, 'polcmd', p.polcmd, 'polpermissive', p.polpermissive, 'polroles', p.polroles, 'using', pg_get_expr(p.polqual, p.polrelid), 'check', pg_get_expr(p.polwithcheck, p.polrelid)) order by n.nspname, c.relname, p.polname)::text, '[]') from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace`;
+  let beforeHash = null;
+  try {
+    const fingerprint = run('psql', ['-X', '-t', '-A', '-d', dbUrl, '-c', policySql], { timeout: 120_000 });
+    if (fingerprint.status === 0) beforeHash = policyHash(JSON.parse(fingerprint.stdout.trim() || '[]'));
+  } catch { /* SUR-16 records the failed fingerprint below. */ }
   for (const file of checked.files) {
     const name = path.basename(file);
     const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', dbUrl, '-f', file], { timeout: 120_000 });
@@ -309,14 +335,35 @@ function main() {
   }
 
   for (const id of EXPECTED_IDS) {
-    if (id === 'SUR-17') continue;
+    if (id === 'SUR-16' || id === 'SUR-17') continue;
     if (!testStatuses.has(id)) {
       incomplete = true;
       outputLine(`INCOMPLETE: missing expected ID ${id}`);
     }
   }
 
+  const normalRows = [...testStatuses.entries()].map(([id, ok]) => ({ id, status: ok ? 'pass' : 'fail', count: assertionCounts[id] ?? 0 }));
+  let orderResult;
+  const baselineGreen = !incomplete && normalRows.every((row) => row.status === 'pass');
+  if (baselineGreen && beforeHash) {
+    fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
+    orderResult = await evaluateOrderIndependence({ files: checked.files, normal: normalRows, beforeHash, dbUrl, isLocalHost: localHost, psql, runDir: context.evidenceDir });
+  } else {
+    const names = checked.files.map((file) => path.basename(file));
+    orderResult = { ok: false, reasons: [!baselineGreen ? 'normal baseline is not green' : 'initial pg_policy fingerprint unavailable'], parity: { compared: 0, differences: [] }, files: names, reversedFiles: [...names].reverse(), beforeHash, afterNormalHash: null, afterReversedHash: null, control: { detected: false } };
+    fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
+    fs.writeFileSync(path.join(context.evidenceDir, 'order.txt'), `normal=${names.join(',')}\nreversed=${[...names].reverse().join(',')}\npolicy before=${beforeHash ?? 'unavailable'} normal=unavailable reversed=unavailable\ncontrol=not run (baseline/fingerprint prerequisite failed)\n`, 'utf8');
+  }
+  outputLine(`SUR-16 ORDER: ${orderResult.files.join(',')} | ${orderResult.reversedFiles.join(',')}`);
+  outputLine(`SUR-16 PARITY: ${orderResult.parity.compared} IDs compared, ${orderResult.parity.differences.length} differ${orderResult.parity.differences.length ? ` (${orderResult.parity.differences.join(', ')})` : ''}`);
+  const shortHash = (value) => value ? value.slice(0, 12) : 'unavailable';
+  outputLine(`SUR-16 POLICY-HASH: before=${shortHash(orderResult.beforeHash)} normal=${shortHash(orderResult.afterNormalHash)} reversed=${shortHash(orderResult.afterReversedHash)}`);
+  outputLine(`SUR-16 CONTROL: ${orderResult.control.detected ? 'detected' : 'NOT detected'}`);
+  if (!orderResult.ok) for (const reason of orderResult.reasons) outputLine(`SUR-16 FAIL: ${reason}`);
   const tests = [...testStatuses.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, ok]) => ({ id, status: ok ? 'pass' : 'fail' }));
+  tests.push({ id: 'SUR-16', status: orderResult.ok ? 'pass' : 'fail' });
+  tests.sort((a, b) => a.id.localeCompare(b.id));
+  assertionCounts['SUR-16'] = 0;
   const provisionalVerdict = tests.some((test) => test.status === 'fail') ? 'FAIL' : incomplete ? 'INCOMPLETE' : 'PASS';
   writeEvidence(context, { verdict: provisionalVerdict, tests, assertionCounts, publishLatest: false });
 
@@ -340,15 +387,20 @@ function main() {
   process.exitCode = verdict === 'PASS' ? 0 : verdict === 'FAIL' ? 1 : 2;
 }
 
-main();
-if (process.exitCode === 0) {
-  const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
-  process.stdout.write(mutations.stdout ?? '');
-  process.stderr.write(mutations.stderr ?? '');
-  if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
-}
+main().then(() => {
+  if (process.argv.includes('--lint-only')) return;
+  if (process.exitCode === 0) {
+    const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
+    process.stdout.write(mutations.stdout ?? '');
+    process.stderr.write(mutations.stderr ?? '');
+    if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
+  }
 
-const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
-process.stdout.write(roadmap.stdout ?? '');
-process.stderr.write(roadmap.stderr ?? '');
-if ((roadmap.error || roadmap.status !== 0) && process.exitCode === 0) process.exitCode = 1;
+  const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
+  process.stdout.write(roadmap.stdout ?? '');
+  process.stderr.write(roadmap.stderr ?? '');
+  if ((roadmap.error || roadmap.status !== 0) && process.exitCode === 0) process.exitCode = 1;
+}).catch((error) => {
+  outputLine(`FAIL: ${safeText(error.message, null)}`);
+  process.exitCode = 1;
+});

@@ -29,6 +29,8 @@ jobs:
         run: supabase start
       - name: Unit tests for mutant logic
         run: node --test scripts/mutate-logic.test.mjs
+      - name: Unit tests for order independence
+        run: node --test scripts/order-independence.test.mjs
       - name: Unit tests for evidence token scanning
         run: node --test scripts/scan-evidence.test.mjs
       - name: Run lab
