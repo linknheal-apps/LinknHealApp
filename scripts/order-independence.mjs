@@ -49,24 +49,29 @@ export async function runControl({ psql, tmpRoot = os.tmpdir() }) {
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'lab-sur16-'));
   const fileA = path.join(dir, 'a.sql');
   const fileB = path.join(dir, 'b.sql');
-  const drop = "drop schema if exists lab_scratch cascade";
+  const schema = `lab_scratch_${crypto.randomBytes(4).toString('hex')}`;
+  const drop = `drop schema ${schema} cascade`;
   const marker = 'sur16-marker';
-  const aSql = `begin; create schema lab_scratch; create table lab_scratch.marker (value text); insert into lab_scratch.marker values ('${marker}'); commit;`;
-  const bSql = `select '1..1'; select case when to_regclass('lab_scratch.marker') is null then 'ok 1 - SUR-16 scratch marker absent' else 'not ok 1 - SUR-16 scratch marker absent' end;`;
+  const aSql = `begin; create schema ${schema}; create table ${schema}.marker (value text); insert into ${schema}.marker values ('${marker}'); commit;`;
+  const bSql = `select '1..1'; select case when to_regclass('${schema}.marker') is null then 'ok 1 - SUR-16 scratch marker absent' else 'not ok 1 - SUR-16 scratch marker absent' end;`;
   let detected = false;
   let cleanupVerified = false;
   let ba = 'error';
   let ab = 'error';
+  let ownsSchema = false;
   try {
     fs.writeFileSync(fileA, aSql, 'utf8');
     fs.writeFileSync(fileB, bSql, 'utf8');
-    const dropped = await psql({ sql: drop });
-    if (dropped.status !== 0) throw new Error('could not clear scratch schema before control');
+    const precheck = await psql({ sql: `select (to_regnamespace('${schema}') is null)::text` });
+    if (precheck.status !== 0 || precheck.output.trim() !== 'true') {
+      return { detected: false, ba, ab, cleanupVerified: false };
+    }
     const bFirst = await psql({ file: fileB });
     const bParsed = parseTap(bFirst.output ?? '', bFirst.status);
     ba = bParsed.valid && bParsed.assertions.length === 1 && bParsed.assertions[0].ok ? 'pass' : 'fail';
     const aResult = await psql({ file: fileA });
     if (aResult.status !== 0) throw new Error('scratch marker writer failed');
+    ownsSchema = true;
     const bSecond = await psql({ file: fileB });
     const abParsed = parseTap(bSecond.output ?? '', bSecond.status);
     ab = abParsed.valid && abParsed.assertions.length === 1 && !abParsed.assertions[0].ok ? 'fail' : 'pass';
@@ -74,12 +79,14 @@ export async function runControl({ psql, tmpRoot = os.tmpdir() }) {
   } catch {
     detected = false;
   } finally {
-    try {
-      await psql({ sql: drop });
-      const check = await psql({ sql: "select (to_regnamespace('lab_scratch') is null)::text" });
-      cleanupVerified = check.status === 0 && check.output.trim() === 'true';
-    } catch {
-      cleanupVerified = false;
+    if (ownsSchema) {
+      try {
+        const dropped = await psql({ sql: drop });
+        const check = await psql({ sql: `select (to_regnamespace('${schema}') is null)::text` });
+        cleanupVerified = dropped.status === 0 && check.status === 0 && check.output.trim() === 'true';
+      } catch {
+        cleanupVerified = false;
+      }
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -95,7 +102,21 @@ export async function evaluateOrderIndependence({ files, normal, beforeHash, dbU
   let reverseRows = [];
   let reversedOk = true;
   let control = { detected: false, ba: 'not run', ab: 'not run', cleanupVerified: false };
-  if (!isLocalHost(dbUrl)) reasons.push('database URL is not local; scratch control refused');
+  if (!isLocalHost(dbUrl)) {
+    const reason = 'database URL is not local; scratch control refused';
+    fs.writeFileSync(path.join(runDir, 'order.txt'), `${reason}\n`, 'utf8');
+    return {
+      ok: false,
+      reasons: [reason],
+      parity: { compared: 0, differences: [] },
+      files: order(files),
+      reversedFiles: order(reversedFiles),
+      beforeHash,
+      afterNormalHash: null,
+      afterReversedHash: null,
+      control: { detected: false },
+    };
+  }
   try {
     afterNormalHash = await policyFingerprint(psql);
     for (const file of reversedFiles) {

@@ -33,10 +33,14 @@ test('SUR-16 control verdict accepts only B,A pass and A,B fail', () => {
 
 test('SUR-16 runtime control fails when scratch cleanup cannot be verified', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-unit-'));
+  let namespaceChecks = 0;
   try {
     const result = await runControl({ tmpRoot: temp, psql: async ({ sql, file }) => {
       if (sql?.startsWith('drop schema')) return { status: 0, output: '' };
-      if (sql?.includes('to_regnamespace')) return { status: 0, output: 'false' };
+      if (sql?.includes('to_regnamespace')) {
+        namespaceChecks += 1;
+        return { status: 0, output: namespaceChecks === 1 ? 'true' : 'false' };
+      }
       if (file?.endsWith('b.sql')) return { status: 0, output: '1..1\nok 1 - SUR-16 scratch marker absent\n' };
       return { status: 0, output: '' };
     } });
@@ -53,10 +57,10 @@ test('SUR-16 non-local database is a failure without running control', async () 
     const runDir = path.join(temp, 'evidence');
     fs.mkdirSync(runDir);
     const calls = [];
-    const result = await evaluateOrderIndependence({ files: [], normal: [], beforeHash: 'same', dbUrl: 'postgresql://example.invalid/db', isLocalHost: () => false, runDir, psql: async (call) => { calls.push(call); return { status: 0, output: '[]' }; } });
+    const result = await evaluateOrderIndependence({ files: [path.join(temp, 'one.sql')], normal: [], beforeHash: 'same', dbUrl: 'postgresql://example.invalid/db', isLocalHost: () => false, runDir, psql: async (call) => { calls.push(call); return { status: 0, output: '[]' }; } });
     assert.equal(result.ok, false);
     assert.match(result.reasons.join(' '), /not local/);
-    assert.equal(calls.some((call) => call.file), false);
+    assert.equal(calls.length, 0);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -97,8 +101,28 @@ test('SUR-16 evaluation detects reversed TAP order dependence and accepts parity
     assert.ok(negative.reasons.some((reason) => reason.includes('result parity differs')));
 
     const positive = await runEvaluation({ differs: false, name: 'positive' });
+    assert.equal(positive.ok, true);
+    assert.equal(positive.parity.compared, 1);
     assert.equal(positive.reasons.some((reason) => reason.includes('result parity differs')), false);
     assert.deepEqual(positive.parity.differences, []);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('SUR-16 runtime control refuses a pre-existing unique scratch schema without dropping it', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-existing-schema-'));
+  const calls = [];
+  try {
+    const result = await runControl({ tmpRoot: temp, psql: async (call) => {
+      calls.push(call);
+      if (call.sql?.includes('to_regnamespace')) return { status: 0, output: 'false' };
+      return { status: 0, output: '' };
+    } });
+    assert.equal(result.detected, false);
+    assert.equal(calls.some((call) => call.sql?.toLowerCase().includes('drop schema')), false);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].sql, /lab_scratch_[a-f0-9]{8}/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
