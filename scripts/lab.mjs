@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { scanEvidenceDir } from './scan-evidence.mjs';
 import { evaluateOrderIndependence, policyHash } from './order-independence.mjs';
+import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
@@ -108,7 +109,7 @@ function gitValue(args, fallback) {
 
 function versions() {
   const node = process.version;
-  const psqlResult = run('psql', ['--version']);
+  const psqlResult = run('psql', ['--version'], { env: buildSafeChildEnv() });
   const psql = psqlResult.status === 0
     ? psqlResult.stdout.trim()
     : psqlResult.error?.code === 'ENOENT' ? 'unavailable' : safeText(psqlResult.stderr || psqlResult.error?.message, null);
@@ -194,22 +195,13 @@ function evidenceScanControl() {
   }
 }
 
-function localHost(dbUrl) {
-  try {
-    const parsed = new URL(dbUrl);
-    const hostname = parsed.hostname.replace(/^\[/, '').replace(/\]$/, '').toLowerCase();
-    return ['127.0.0.1', 'localhost', '::1'].includes(hostname);
-  } catch {
-    return false;
-  }
-}
-
 function psqlPreflight(dbUrl) {
-  const version = run('psql', ['--version']);
+  const env = buildSafeChildEnv();
+  const version = run('psql', ['--version'], { env });
   if (version.error || version.status !== 0) {
     return { ok: false, reason: version.error?.code === 'ENOENT' ? 'psql is unavailable' : safeText(version.stderr || version.error?.message, dbUrl) };
   }
-  const query = run('psql', ['-X', '-tA', '-d', dbUrl, '-c', 'select 1'], { timeout: 10_000 });
+  const query = run('psql', ['-X', '-tA', '-d', dbUrl, '-c', 'select 1'], { timeout: 10_000, env });
   if (query.error || query.status !== 0 || query.stdout.trim() !== '1') {
     const detail = safeText(query.stderr || query.error?.message || 'database query returned no result', dbUrl);
     return { ok: false, reason: detail || 'database preflight query failed' };
@@ -269,13 +261,15 @@ async function main() {
   }
 
   const dbUrl = process.env.LAB_DB_URL || DEFAULT_DB_URL;
-  if (!localHost(dbUrl)) {
+  const validation = validateDbUrl(dbUrl);
+  if (!validation.ok) {
     outputLine('REFUSED: non-local database');
     process.exitCode = 4;
     return;
   }
+  const safeDbUrl = validation.parts.connectionString;
 
-  const preflight = psqlPreflight(dbUrl);
+  const preflight = psqlPreflight(safeDbUrl);
   const context = evidenceContext();
   if (!preflight.ok) {
     const verdict = 'INFRA_DOWN';
@@ -298,19 +292,19 @@ async function main() {
   const assertionCounts = {};
   let incomplete = false;
   const psql = async ({ file, sql }) => {
-    const args = ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', dbUrl, ...(file ? ['-f', file] : ['-c', sql])];
-    const result = run('psql', args, { timeout: 120_000 });
+    const args = ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', safeDbUrl, ...(file ? ['-f', file] : ['-c', sql])];
+    const result = run('psql', args, { timeout: 120_000, env: buildSafeChildEnv() });
     return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
   };
   const policySql = `select coalesce(json_agg(json_build_object('schema', n.nspname, 'table', c.relname, 'polname', p.polname, 'polcmd', p.polcmd, 'polpermissive', p.polpermissive, 'polroles', p.polroles, 'using', pg_get_expr(p.polqual, p.polrelid), 'check', pg_get_expr(p.polwithcheck, p.polrelid)) order by n.nspname, c.relname, p.polname)::text, '[]') from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace`;
   let beforeHash = null;
   try {
-    const fingerprint = run('psql', ['-X', '-t', '-A', '-d', dbUrl, '-c', policySql], { timeout: 120_000 });
+    const fingerprint = run('psql', ['-X', '-t', '-A', '-d', safeDbUrl, '-c', policySql], { timeout: 120_000, env: buildSafeChildEnv() });
     if (fingerprint.status === 0) beforeHash = policyHash(JSON.parse(fingerprint.stdout.trim() || '[]'));
   } catch { /* SUR-16 records the failed fingerprint below. */ }
   for (const file of checked.files) {
     const name = path.basename(file);
-    const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', dbUrl, '-f', file], { timeout: 120_000 });
+    const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', safeDbUrl, '-f', file], { timeout: 120_000, env: buildSafeChildEnv() });
     const raw = `${result.stdout ?? ''}${result.stderr ?? ''}`;
     fs.writeFileSync(path.join(context.evidenceDir, 'tap', `${name}.tap`), raw, 'utf8');
     const parsed = parseTap(raw, result.status);
@@ -343,7 +337,7 @@ async function main() {
   const baselineGreen = !incomplete && normalRows.every((row) => row.status === 'pass');
   if (baselineGreen && beforeHash) {
     fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
-    orderResult = await evaluateOrderIndependence({ files: checked.files, normal: normalRows, beforeHash, dbUrl, isLocalHost: localHost, psql, runDir: context.evidenceDir });
+    orderResult = await evaluateOrderIndependence({ files: checked.files, normal: normalRows, beforeHash, dbUrl: safeDbUrl, isLocalHost: (value) => validateDbUrl(value).ok, psql, runDir: context.evidenceDir });
   } else {
     const names = checked.files.map((file) => path.basename(file));
     orderResult = { ok: false, reasons: [!baselineGreen ? 'normal baseline is not green' : 'initial pg_policy fingerprint unavailable'], parity: { compared: 0, differences: [] }, files: names, reversedFiles: [...names].reverse(), beforeHash, afterNormalHash: null, afterReversedHash: null, control: { detected: false } };
@@ -385,6 +379,7 @@ async function main() {
 
 main().then(() => {
   if (process.argv.includes('--lint-only')) return;
+  if (process.exitCode === 4) return;
   if (process.exitCode === 0) {
     const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
     process.stdout.write(mutations.stdout ?? '');

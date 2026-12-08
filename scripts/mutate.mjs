@@ -3,23 +3,16 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkBaseline, classifyAttack, parseTap, restoredGreen, snapshotsMatch } from './lib/mutant-logic.mjs';
+import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '10_thin_slice.test.sql');
 const MATRIX_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '20_base_matrix.test.sql');
 const MUTANTS_DIR = path.join(ROOT, 'scripts', 'lab-mutants');
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
-const DB_URL = process.env.LAB_DB_URL || DEFAULT_DB_URL;
+let DB_URL;
 const OUT_DIR = path.join(ROOT, 'evidence', 'latest');
 const SNAP_DIR = path.join(OUT_DIR, 'mutant-snapshots');
-
-function localHost(value) {
-  try {
-    return ['127.0.0.1', 'localhost', '::1'].includes(new URL(value).hostname.replace(/^\[|\]$/g, '').toLowerCase());
-  } catch {
-    return false;
-  }
-}
 
 function psql(args, input) {
   return spawnSync('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', DB_URL, ...args], {
@@ -28,6 +21,7 @@ function psql(args, input) {
     input,
     timeout: 120_000,
     maxBuffer: 8 * 1024 * 1024,
+    env: buildSafeChildEnv(),
   });
 }
 
@@ -164,11 +158,13 @@ function executeMutant({ id, apply, expected, baselineCount, testFile = LAB_FILE
 }
 
 function main() {
-  if (!localHost(DB_URL)) {
+  const validation = validateDbUrl(process.env.LAB_DB_URL || DEFAULT_DB_URL);
+  if (!validation.ok) {
     process.stderr.write('REFUSED: non-local database\n');
     process.exitCode = 4;
     return;
   }
+  DB_URL = validation.parts.connectionString;
   fs.mkdirSync(SNAP_DIR, { recursive: true });
   record([]);
   const baseline = runTest();
