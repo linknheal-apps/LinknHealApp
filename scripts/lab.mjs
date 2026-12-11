@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { scanEvidenceDir } from './scan-evidence.mjs';
+import { scanAndQuarantine, scanEvidenceDir } from './scan-evidence.mjs';
 import { evaluateOrderIndependence, policyHash } from './order-independence.mjs';
 import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
 
@@ -385,6 +385,36 @@ main().then(() => {
     process.stdout.write(mutations.stdout ?? '');
     process.stderr.write(mutations.stderr ?? '');
     if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
+  }
+
+  const latest = path.join(ROOT, 'evidence', 'latest');
+  try {
+    const finalScan = scanAndQuarantine(latest);
+    if (!finalScan.ok) {
+      const resultsPath = path.join(latest, 'results.json');
+      const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+      const sur17 = results.tests.find((test) => test.id === 'SUR-17');
+      if (sur17) sur17.status = 'fail';
+      else results.tests.push({ id: 'SUR-17', status: 'fail' });
+      results.verdict = 'FAIL';
+      fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2) + '\n', 'utf8');
+
+      const summaryPath = path.join(latest, 'SUMMARY.md');
+      const summary = fs.readFileSync(summaryPath, 'utf8');
+      const revised = summary
+        .replace(/^# Lab run: .*$/m, '# Lab run: FAIL')
+        .replace(/^\| SUR-17 \|[^\n]*$/m, (row) => row.replace(/\| (?:pass|fail|incomplete) \|/, '| fail |'))
+        .replace(/^Verdict: .*$/m, 'Verdict: FAIL');
+      fs.writeFileSync(summaryPath, revised, 'utf8');
+
+      for (const file of finalScan.files) {
+        for (const hit of file.hits) outputLine('SUR-17 HIT: ' + file.file + ':' + hit.line + ': ' + hit.label);
+      }
+      if (process.exitCode !== 4) process.exitCode = 1;
+    }
+  } catch {
+    outputLine('SUR-17 FAIL: final evidence scan could not complete');
+    if (process.exitCode !== 4) process.exitCode = 1;
   }
 
   const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
