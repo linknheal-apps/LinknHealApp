@@ -70,6 +70,31 @@ export function scanEvidenceDir(targetDir) {
   return { files, hits };
 }
 
+export function scanAndQuarantine(targetDir) {
+  const result = scanEvidenceDir(targetDir);
+  if (result.hits.length === 0) return { ok: true, hits: 0 };
+
+  const resolved = path.resolve(targetDir);
+  const byFile = new Map();
+  for (const hit of result.hits) {
+    if (!byFile.has(hit.file)) byFile.set(hit.file, []);
+    byFile.get(hit.file).push({ line: hit.line, label: hit.label });
+  }
+
+  const files = [];
+  for (const [relativeFile, fileHits] of byFile) {
+    const original = path.join(resolved, relativeFile);
+    const quarantine = `${original}.QUARANTINED.txt`;
+    const safeHits = fileHits.map(({ line, label }) => ({ line, label }));
+    const contents = safeHits.map(({ line, label }) => `${relativeFile}:${line}: ${label}`).join('\n') + '\n';
+    fs.rmSync(original);
+    fs.writeFileSync(quarantine, contents, 'utf8');
+    files.push({ file: relativeFile, hits: safeHits });
+  }
+
+  return { ok: false, hits: result.hits.length, files };
+}
+
 function main() {
   let result;
   try {
