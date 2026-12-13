@@ -1,12 +1,12 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-05
+Last updated: 2026-12-13
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Cards A to H are merged to main; main is at 75ae6c4 (PR #31).
+Cards A to O are merged to main; main is at ab2ae62 (PR #38).
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
@@ -24,6 +24,13 @@ Cards A to H are merged to main; main is at 75ae6c4 (PR #31).
 - PR #29: lint rules and docs/lab/README.md (36cc402)
 - PR #30: Card G - 08_audit_events assertion count (4624987)
 - PR #31: Card H - lint-tests runs in the required db-tests.yml (75ae6c4)
+- PR #32 Card I: docs sync after Cards F-H (5a9b777)
+- PR #33 Card J: MUT-03 share_entry without link check (2e07fa9)
+- PR #34 Card K: SUR-17 evidence token scan (3bbfb0d)
+- PR #35 Card L: SUR-16 order independence check (5176f19)
+- PR #36 Card M: shared local-only DB URL interlock (98e74ef)
+- PR #37 Card N: final SUR-17 scan with quarantine on evidence/latest (04b6341)
+- PR #38 Card O: shared fail-closed TAP parser (ab2ae62)
 
 ## Verified (with evidence)
 - PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
@@ -57,6 +64,13 @@ Cards A to H are merged to main; main is at 75ae6c4 (PR #31).
 ## Next
 1. Decide the spec updates (DIRTY, MASKED, BASELINE).
 2. Review the remaining side items and unverified checks.
+
+## Open items / known gaps
+- `safeText` is not applied to raw TAP and snapshot writes.
+- `mutate.mjs` exit code 4 does not stop the roadmap step.
+- The timestamped run folder is not re-scanned.
+- BASE-12 waits for the twin helper.
+- `docs/adversarial-lab.md` is a design doc that differs from the implementation in places (for example, `app-map.yaml` vs `app-map.lab.json`); handle it in a separate card.
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
