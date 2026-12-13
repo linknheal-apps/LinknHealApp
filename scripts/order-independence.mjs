@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseTap } from './lib/tap.mjs';
 
 export function reverseOrder(files) {
   return [...files].reverse();
@@ -27,18 +28,6 @@ export function compareResults(normal, reversed) {
     return !a || !b || a.status !== b.status || a.count !== b.count;
   });
   return { compared: ids.length, differences };
-}
-
-function parseTap(raw, status) {
-  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const plan = lines.map((line) => line.match(/^1\.\.(\d+)$/)).filter(Boolean);
-  const assertions = [];
-  for (const line of lines) {
-    const match = line.match(/^(not )?ok (\d+)(?: - (.*))?$/);
-    if (match) assertions.push({ ok: !match[1], id: match[3]?.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0] });
-  }
-  const valid = status === 0 && plan.length === 1 && Number(plan[0][1]) === assertions.length;
-  return { assertions, valid };
 }
 
 export function controlDetected(ba, ab) {
@@ -67,13 +56,13 @@ export async function runControl({ psql, tmpRoot = os.tmpdir() }) {
       return { detected: false, ba, ab, cleanupVerified: false };
     }
     const bFirst = await psql({ file: fileB });
-    const bParsed = parseTap(bFirst.output ?? '', bFirst.status);
+    const bParsed = parseTap(bFirst.output ?? '', { exitCode: bFirst.status });
     ba = bParsed.valid && bParsed.assertions.length === 1 && bParsed.assertions[0].ok ? 'pass' : 'fail';
     const aResult = await psql({ file: fileA });
     if (aResult.status !== 0) throw new Error('scratch marker writer failed');
     ownsSchema = true;
     const bSecond = await psql({ file: fileB });
-    const abParsed = parseTap(bSecond.output ?? '', bSecond.status);
+    const abParsed = parseTap(bSecond.output ?? '', { exitCode: bSecond.status });
     ab = abParsed.valid && abParsed.assertions.length === 1 && !abParsed.assertions[0].ok ? 'fail' : 'pass';
     detected = controlDetected(ba, ab);
   } catch {
@@ -121,14 +110,15 @@ export async function evaluateOrderIndependence({ files, normal, beforeHash, dbU
     afterNormalHash = await policyFingerprint(psql);
     for (const file of reversedFiles) {
       const result = await psql({ file });
-      const parsed = parseTap(result.output ?? '', result.status);
+      const parsed = parseTap(result.output ?? '', { exitCode: result.status, requireTestId: true });
       if (!parsed.valid) reversedOk = false;
       fs.writeFileSync(path.join(runDir, 'tap-reversed', path.basename(file) + '.tap'), result.output ?? '', 'utf8');
       for (const assertion of parsed.assertions) {
-        if (!assertion.id) { reversedOk = false; continue; }
-        const prior = reverseRows.find((row) => row.id === assertion.id);
+        const id = assertion.name.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0];
+        if (!id) { reversedOk = false; continue; }
+        const prior = reverseRows.find((row) => row.id === id);
         if (prior) { prior.status = prior.status === 'pass' && assertion.ok ? 'pass' : 'fail'; prior.count += 1; }
-        else reverseRows.push({ id: assertion.id, status: assertion.ok ? 'pass' : 'fail', count: 1 });
+        else reverseRows.push({ id, status: assertion.ok ? 'pass' : 'fail', count: 1 });
       }
     }
     afterReversedHash = await policyFingerprint(psql);

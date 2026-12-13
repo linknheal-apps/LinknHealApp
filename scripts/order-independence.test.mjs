@@ -148,3 +148,58 @@ test('SUR-16 control scratch files are outside the repo and always removed', asy
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test('SUR-16 fails closed on malformed reversed TAP (gap, Bail out!, # SKIP)', async () => {
+  const badOutputs = [
+    '1..2\nok 1 - SUR-16 a\nok 3 - SUR-16 b\n',
+    '1..1\nok 1 - SUR-16 a\nBail out! error\n',
+    '1..1\nok 1 - SUR-16 a # SKIP reason\n',
+  ];
+  for (const badOutput of badOutputs) {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-badtap-'));
+    try {
+      const runDir = path.join(temp, 'run');
+      fs.mkdirSync(path.join(runDir, 'tap-reversed'), { recursive: true });
+      const files = [path.join(temp, 'suite-a.sql')];
+      let markerExists = false;
+      const result = await evaluateOrderIndependence({
+        files,
+        normal: [{ id: 'SUR-16', status: 'pass', count: badOutput.includes('1..2') ? 2 : 1 }],
+        beforeHash: policyHash([]),
+        dbUrl: 'postgresql://localhost/db',
+        isLocalHost: () => true,
+        runDir,
+        psql: async ({ sql, file }) => {
+          if (sql?.includes('json_agg')) return { status: 0, output: '[]' };
+          if (sql?.startsWith('drop schema')) { markerExists = false; return { status: 0, output: '' }; }
+          if (sql?.includes('to_regnamespace')) return { status: 0, output: 'true' };
+          if (file?.endsWith('suite-a.sql')) return { status: 0, output: badOutput };
+          if (file?.endsWith('a.sql')) { markerExists = true; return { status: 0, output: '' }; }
+          if (file?.endsWith('b.sql')) {
+            return { status: 0, output: markerExists ? '1..1\nnot ok 1 - SUR-16 scratch marker absent\n' : '1..1\nok 1 - SUR-16 scratch marker absent\n' };
+          }
+          return { status: 0, output: '' };
+        },
+      });
+      assert.equal(result.ok, false);
+      assert.ok(result.reasons.some((reason) => reason.includes('incomplete or failed')));
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  }
+});
+
+test('SUR-16 runControl fails closed when b.sql emits malformed TAP', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-ctrl-badtap-'));
+  try {
+    const result = await runControl({ tmpRoot: temp, psql: async ({ file, sql }) => {
+      if (sql?.includes('to_regnamespace')) return { status: 0, output: 'true' };
+      if (file?.endsWith('b.sql')) return { status: 0, output: '1..1\nok 1 - SUR-16 scratch marker absent\nBail out! broken\n' };
+      return { status: 0, output: '' };
+    } });
+    assert.equal(result.detected, false);
+    assert.equal(result.ba, 'fail');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

@@ -1,25 +1,19 @@
-export function parseTap(raw) {
-  const assertions = [];
-  let planCount = null;
-  let planLine = null;
-  let planLineCount = 0;
-  for (const line of String(raw ?? '').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const plan = trimmed.match(/^1\.\.(\d+)$/);
-    if (plan) {
-      planCount = Number(plan[1]);
-      planLine = trimmed;
-      planLineCount += 1;
-      continue;
-    }
-    const assertion = trimmed.match(/^(not )?ok\s+(\d+)(?:\s+-\s*(.*))?$/);
-    if (assertion) {
-      assertions.push({ ok: !assertion[1], n: Number(assertion[2]), name: assertion[3] ?? '' });
-    }
-  }
-  assertions.planCount = planCount;
-  assertions.planLine = planLine;
-  assertions.planLineCount = planLineCount;
+import { parseTap as parseTapCore } from './tap.mjs';
+
+export function parseTap(raw, options = {}) {
+  const result = parseTapCore(raw, options);
+  const assertions = result.assertions.map((item) => ({
+    ok: item.ok,
+    n: item.number,
+    name: item.name,
+  }));
+  assertions.valid = result.valid;
+  assertions.issues = result.issues;
+  assertions.planned = result.planned;
+  assertions.planCount = result.planned;
+  assertions.planLine = result.planLineCount === 1 && result.planned !== null ? `1..${result.planned}` : null;
+  assertions.planLineCount = result.planLineCount;
+  assertions.bailedOut = result.bailedOut;
   return assertions;
 }
 
@@ -31,6 +25,10 @@ export function flippedIds(parsed, expectedIds) {
 }
 
 export function classifyAttack({ parsed, expected, controlPrefix, positiveControlNames = [] }) {
+  if (!parsed?.valid) {
+    const reason = parsed?.issues?.length ? parsed.issues.join('; ') : 'invalid TAP output';
+    return { class: 'INVALID', flipped: '', reason };
+  }
   const expectedIds = Array.isArray(expected) ? expected : [expected];
   const control = parsed.find((assertion) => !assertion.ok && assertion.name.startsWith(controlPrefix));
   const flippedNames = parsed
@@ -57,15 +55,19 @@ export function classifyAttack({ parsed, expected, controlPrefix, positiveContro
   };
 }
 
-export function restoredGreen({ parsed, status, baselineCount, planCount = parsed.planCount }) {
+export function restoredGreen({ parsed, status, baselineCount, planCount = parsed?.planCount }) {
   return status === 0
+    && Boolean(parsed?.valid)
     && parsed.length === baselineCount
     && parsed.every((assertion) => assertion.ok)
     && planCount === baselineCount;
 }
 
-export function checkBaseline({ parsed, status, planCount = parsed.planCount, planLineCount = parsed.planLineCount }) {
+export function checkBaseline({ parsed, status, planCount = parsed?.planCount, planLineCount = parsed?.planLineCount }) {
   if (status !== 0) return { green: false, baselineCount: null, reason: `test exited with status ${status}` };
+  if (!parsed?.valid) {
+    return { green: false, baselineCount: null, reason: parsed?.issues?.join('; ') || 'invalid TAP output' };
+  }
   if (parsed.length === 0) return { green: false, baselineCount: null, reason: 'no assertions found' };
   if (!parsed.every((assertion) => assertion.ok)) return { green: false, baselineCount: null, reason: 'one or more assertions failed' };
   if (planLineCount !== 1 || planCount !== parsed.length) {
