@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { scanAndQuarantine, scanEvidenceDir } from './scan-evidence.mjs';
 import { evaluateOrderIndependence, policyHash } from './order-independence.mjs';
 import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
+import { parseTap } from './lib/tap.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
@@ -209,32 +210,6 @@ function psqlPreflight(dbUrl) {
   return { ok: true };
 }
 
-function parseTap(raw, exitCode) {
-  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const plans = lines.map((line) => line.match(/^1\.\.(\d+)$/)).filter(Boolean);
-  const assertions = [];
-  const malformedAssertions = [];
-  for (const line of lines) {
-    if (!/^(?:not )?ok\b/.test(line)) continue;
-    const match = line.match(/^(not )?ok (\d+)(?: - (.*))?$/);
-    if (!match) {
-      malformedAssertions.push(line);
-      continue;
-    }
-    assertions.push({ ok: !match[1], number: Number(match[2]), description: match[3] ?? '' });
-  }
-
-  const issues = [];
-  if (plans.length !== 1) issues.push('expected exactly one TAP plan line');
-  const planned = plans.length === 1 ? Number(plans[0][1]) : null;
-  if (planned === null || assertions.length !== planned) issues.push('assertion count does not match the plan');
-  if (assertions.some((item, index) => item.number !== index + 1)) issues.push('assertion numbers are not sequential');
-  if (malformedAssertions.length) issues.push('malformed TAP assertion line');
-  if (assertions.some((item) => !/^[A-Z]{2,5}-\d{2}[a-z]?/.test(item.description))) issues.push('assertion description is missing a valid leading test ID');
-  if (exitCode !== 0) issues.push(`psql exited with code ${exitCode ?? 'unknown'}`);
-  return { assertions, issues, planned };
-}
-
 async function main() {
   let args;
   try {
@@ -307,13 +282,13 @@ async function main() {
     const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', safeDbUrl, '-f', file], { timeout: 120_000, env: buildSafeChildEnv() });
     const raw = `${result.stdout ?? ''}${result.stderr ?? ''}`;
     fs.writeFileSync(path.join(context.evidenceDir, 'tap', `${name}.tap`), raw, 'utf8');
-    const parsed = parseTap(raw, result.status);
+    const parsed = parseTap(raw, { exitCode: result.status, requireTestId: true });
     if (parsed.issues.length) {
       incomplete = true;
       for (const issue of parsed.issues) outputLine(`INCOMPLETE: ${name}: ${issue}`);
     }
     for (const assertion of parsed.assertions) {
-      const id = assertion.description.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0];
+      const id = assertion.name.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0];
       if (!id) {
         incomplete = true;
         continue;

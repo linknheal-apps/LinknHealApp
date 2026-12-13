@@ -28,7 +28,7 @@ test('D1 array expected ID missing => SURVIVED and names the missing ID', () => 
 });
 
 test('D1 string expected ID flipped => KILLED', () => {
-  assert.equal(classifyAttack({ parsed: parseTap('not ok 1 - BASE-08 share forged\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'KILLED');
+  assert.equal(classifyAttack({ parsed: parseTap('1..1\nnot ok 1 - BASE-08 share forged\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'KILLED');
 });
 
 test('D3 MUT-03 BASE-09 rejection flips while linked-share positive control and CTLs stay green', () => {
@@ -64,11 +64,11 @@ test('D3 MUT-03 flipped linked-share positive control is INVALID', () => {
 });
 
 test('D1 no expected IDs flipped => SURVIVED', () => {
-  assert.equal(classifyAttack({ parsed: parseTap('ok 1 - BASE-08 share safe\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'SURVIVED');
+  assert.equal(classifyAttack({ parsed: parseTap('1..1\nok 1 - BASE-08 share safe\n'), expected: 'BASE-08', controlPrefix: 'CTL-' }).class, 'SURVIVED');
 });
 
 test('D1 CTL assertion flipped => INVALID', () => {
-  const result = classifyAttack({ parsed: parseTap('not ok 1 - CTL-02 positive control\n'), expected: 'BASE-08', controlPrefix: 'CTL-' });
+  const result = classifyAttack({ parsed: parseTap('1..1\nnot ok 1 - CTL-02 positive control\n'), expected: 'BASE-08', controlPrefix: 'CTL-' });
   assert.equal(result.class, 'INVALID');
   assert.equal(result.reason, 'control assertion flipped under mutant: CTL-02 positive control');
 });
@@ -84,10 +84,10 @@ test('D1 TAP parser accepts CRLF and leading spaces', () => {
   assert.equal(parsed.planLineCount, 1);
 });
 
-test('D1 empty output is not green and does not classify as KILLED', () => {
+test('D1 empty output is not green and classifies attack as INVALID', () => {
   const parsed = parseTap('');
   assert.equal(restoredGreen({ parsed, status: 0, baselineCount: 0 }), false);
-  assert.equal(classifyAttack({ parsed, expected: 'BASE-02', controlPrefix: 'CTL-' }).class, 'SURVIVED');
+  assert.equal(classifyAttack({ parsed, expected: 'BASE-02', controlPrefix: 'CTL-' }).class, 'INVALID');
 });
 
 test('D1 restored run requires matching count, all ok, and successful status', () => {
@@ -105,7 +105,7 @@ test('D1 snapshot match checks policy and function strings', () => {
 });
 
 test('D1 ID appearing only inside an assertion name does not count as flipped', () => {
-  const parsed = parseTap('not ok 1 - other prefix BASE-02 appears only in the middle\n');
+  const parsed = parseTap('1..1\nnot ok 1 - other prefix BASE-02 appears only in the middle\n');
   assert.deepEqual(flippedIds(parsed, ['BASE-02']), { 'BASE-02': false });
   assert.equal(classifyAttack({ parsed, expected: 'BASE-02', controlPrefix: 'CTL-' }).class, 'SURVIVED');
 });
@@ -126,5 +126,23 @@ test('D2 baseline count mismatch with plan is not green', () => {
 
 test('D2 baseline with zero assertions is not green', () => {
   assert.equal(checkBaseline({ parsed: parseTap('1..0\n'), status: 0 }).green, false);
+});
+
+test('Card O malformed TAP fails closed across checkBaseline, classifyAttack, and restoredGreen', () => {
+  const badCases = [
+    'not ok 1 - BASE-02 leaked\n',
+    '1..1\nnot ok 1 - BASE-02 leaked\nBail out! aborted\n',
+    '1..2\nnot ok 1 - BASE-02 leaked\nnot ok 3 - BASE-04 leaked\n',
+    '1..1\nok 1 - BASE-02 ok # SKIP skipped\n',
+    '1..1\nnot ok 1 - BASE-02 leaked # TODO pending\n',
+  ];
+  for (const raw of badCases) {
+    const parsed = parseTap(raw);
+    assert.equal(checkBaseline({ parsed, status: 0 }).green, false);
+    assert.equal(classifyAttack({ parsed, expected: 'BASE-02', controlPrefix: 'CTL-' }).class, 'INVALID');
+    assert.equal(restoredGreen({ parsed, status: 0, baselineCount: parsed.length }), false);
+  }
+  const twoPlans = parseTap('1..1\nok 1 - BASE-02 safe\n1..1\n');
+  assert.equal(restoredGreen({ parsed: twoPlans, status: 0, baselineCount: 1 }), false);
 });
 
