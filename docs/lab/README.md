@@ -2,7 +2,7 @@
 
 The Adversarial Lab is a safety check for Link & Heal's database privacy rules. It uses fake ("synthetic") accounts and journal entries in `supabase/tests/lab/` to prove that users can only read entries shared with them, and then deliberately weakens database rules to verify that the tests actually catch leaks.
 
-Mutation checks currently cover only `MUT-01` and `MUT-02`, so a green lab does not mean every policy is covered.
+The implemented mutants are `MUT-01`, `MUT-02`, and `MUT-03`; a green lab does not mean every policy is covered.
 
 ## The One Command
 
@@ -33,10 +33,14 @@ Each run creates a timestamped folder under `evidence/<timestamp>-<gitSha>/` con
 ## Scripts in `scripts/`
 
 - `scripts/lab.mjs` - The main lab runner (`npm run lab`). Runs `control-gate.mjs`, checks the local database, checks the lab SQL files, executes the SQL tests in `supabase/tests/lab/`, writes the evidence folder and verdict, runs `mutate.mjs` when `PASS`, and runs `lab-roadmap.mjs` at the end.
-- `scripts/mutate.mjs` - Mutation tester (local DB only). Runs a baseline of `supabase/tests/lab/10_thin_slice.test.sql`, applies temporary weak database mutants from `scripts/lab-mutants/` (`MUT-01` and `MUT-02`), checks that the expected security tests fail (`KILLED`) while positive controls stay green, restores the original policy and function, confirms the restored database is green (otherwise marks `DIRTY`), and saves `evidence/latest/mutations.json`.
+- `scripts/mutate.mjs` - Mutation tester (local DB only). Runs baselines, applies temporary weak database mutants from `scripts/lab-mutants/` (`MUT-01`, `MUT-02`, and `MUT-03`), checks that the expected security tests fail (`KILLED`) while positive controls stay green, restores the original policy and function, confirms the restored database is green (otherwise marks `DIRTY`), and saves `evidence/latest/mutations.json`.
+- `scripts/lib/tap.mjs` - Shared fail-closed TAP parser for lab and mutation output.
+- `scripts/lib/db-url.mjs` - Shared local-only database URL interlock.
+- `scripts/scan-evidence.mjs` - Scans evidence files for tokens and credential values; the lab uses it for `SUR-17` and quarantines hits under `evidence/latest/`.
+- `scripts/order-independence.mjs` - Implements the `SUR-16` order-independence check.
 - `scripts/control-gate.mjs` - Checks consistency between `seed/manifest.json`, `supabase/tests/lab/cast.inc`, and `supabase/tests/lab/*.sql` (synthetic `@lab.invalid` emails, valid UUIDs, active links, matching UUIDs and `SENTINEL::` markers, and `\ir` instead of plain `\i`).
-- `scripts/lint-tests.mjs` - Static checker for `.sql` test files under `supabase/tests/` (or a chosen directory). Flags fake/vacuous test calls (`pass(`, `ok(true`, `skip(`, `todo(`), missing or empty `plan(N)`, assertions inside rolled-back `savepoint` blocks, and `plan(N)` counts that do not match top-level `select` assertion calls. The `plan(N)` count is conservative and counts only line-start top-level `select`s, so a file that asserts through `"from unnest(...)"` can be reported as a mismatch.
-- `scripts/scan-bundle.mjs` - Scans all files in a folder for forbidden strings or secrets (`SUPABASE_SERVICE_ROLE_KEY`, `service_role`, `SENTINEL::`, and JWTs whose payload has `"role": "service_role"`).
+- `scripts/lint-tests.mjs` - Static checker for `.sql` test files under `supabase/tests/` (or a chosen directory). Flags fake/vacuous test calls (`pass(`, `ok(true`, `skip(`, `todo(`), missing or empty `plan(N)`, assertions inside rolled-back `savepoint` blocks, and `plan(N)` counts that do not match top-level `select` assertion calls. The `plan(N)` count is conservative and counts only line-start top-level `select`s, so a file that asserts through `"from unnest(...)"` can be reported as a mismatch; it runs as `npm run lint:tests` in the required `db-tests.yml` workflow, not in the Lab workflow.
+- `scripts/scan-bundle.mjs` - Standalone scanner for all files in a folder for forbidden strings or secrets (`SUPABASE_SERVICE_ROLE_KEY`, `service_role`, `SENTINEL::`, and JWTs whose payload has `"role": "service_role"`); no workflow, package script, `lab.mjs` or `mutate.mjs` references it.
 - `scripts/lab-roadmap.mjs` - Reads `docs/lab/app-map.lab.json`, `evidence/latest/results.json`, and `evidence/latest/mutations.json` to compute feature status (`planned`, `in_progress`, `blocked`, `built`, or `verified`) and writes `docs/lab/ROADMAP.lab.json` and `docs/lab/lab-roadmap.csv`. With `--milestone <name>`, it also saves a snapshot in `docs/lab/snapshots/` and a review proposal in `docs/lab/milestones/<name>.md`.
 
 ## Rules for AI Agents

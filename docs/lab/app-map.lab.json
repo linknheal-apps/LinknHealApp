@@ -28,7 +28,7 @@
       "id": "L-02", "group": "Step 1: foundations",
       "name": "Harness trust: order independence, vacuity ban, ID inventory, protected paths, mutation classes",
       "depends_on": ["L-00"], "blocked_by": [],
-      "files": ["scripts/lint-tests.mjs", "scripts/mutate.mjs"],
+      "files": ["scripts/lint-tests.mjs", "scripts/mutate.mjs", "scripts/order-independence.mjs", "scripts/scan-evidence.mjs", "scripts/lib/tap.mjs", "scripts/lib/db-url.mjs", "scripts/lib/mutant-logic.mjs"],
       "tests": ["SUR-16", "SUR-17"], "requires_mutation_kill": []
     },
     {
