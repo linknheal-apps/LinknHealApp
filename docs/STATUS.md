@@ -1,12 +1,12 @@
 # STATUS - Link & Heal
 
-Last updated: 2026-12-13
+Last updated: 2026-12-18
 
 Single source of truth for progress. Agents update this file in the same PR as their work.
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Cards A to O are merged to main; main is at ab2ae62 (PR #38).
+Cards A to Q are merged to main; main is at 9168af4 (PR #40).
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
@@ -31,6 +31,8 @@ Cards A to O are merged to main; main is at ab2ae62 (PR #38).
 - PR #36 Card M: shared local-only DB URL interlock (98e74ef)
 - PR #37 Card N: final SUR-17 scan with quarantine on evidence/latest (04b6341)
 - PR #38 Card O: shared fail-closed TAP parser (ab2ae62)
+- PR #39 Card P: docs sync after Cards I-O (a0b325f)
+- PR #40 Card Q: redaction of secrets in evidence, INFRA_DOWN exits 3 (9168af4)
 
 ## Verified (with evidence)
 - PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
@@ -44,6 +46,7 @@ Cards A to O are merged to main; main is at ab2ae62 (PR #38).
 - PR #31 had all 5 checks green (owner screenshot); the "Lint SQL tests" log line was not read.
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
+- PR #40 Lab run 50230246448 succeeded; SUMMARY.md shows "Redactions: 0 (lab 0, order 0, mutate 0)"; MUT-01, MUT-02, MUT-03 all KILLED (from mutations.json); EXIT=3 measured locally on INFRA_DOWN with no SUR-17 FAIL line. Note: the redaction path when a secret is actually found is proven by safe-text.test.mjs (98/98 tests locally), not by that CI run.
 
 ## Not verified
 - DIRTY (a mutant that fails to restore) has never been triggered in CI.
@@ -64,11 +67,11 @@ Cards A to O are merged to main; main is at ab2ae62 (PR #38).
 ## Next
 1. Decide the spec updates (DIRTY, MASKED, BASELINE).
 2. Review the remaining side items and unverified checks.
+3. Card S: mutate.mjs exit code 4 does not stop the roadmap step.
 
 ## Open items / known gaps
-- `safeText` is not applied to raw TAP and snapshot writes.
+- `safeText` is now applied in lab, order-independence and mutate; application to raw TAP and snapshot writes is UNPROVEN until someone reads the code.
 - `mutate.mjs` exit code 4 does not stop the roadmap step.
-- The timestamped run folder is not re-scanned.
 - BASE-12 waits for the twin helper.
 - `docs/adversarial-lab.md` is a design doc that differs from the implementation in places (for example, `app-map.yaml` vs `app-map.lab.json`); handle it in a separate card.
 
