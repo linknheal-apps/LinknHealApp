@@ -391,55 +391,67 @@ async function main() {
   process.exitCode = verdict === 'PASS' ? 0 : verdict === 'FAIL' ? 1 : 2;
 }
 
-main().then(() => {
-  if (process.argv.includes('--lint-only')) return;
-  if (process.exitCode === 4) return;
-  const latest = path.join(ROOT, 'evidence', 'latest');
-  let mutateRedactions = 'n/a';
-  if (process.exitCode === 0) {
-    const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
-    const mutateOut = safeText(mutations.stdout ?? '', null);
-    const mutateErr = safeText(mutations.stderr ?? '', null);
-    if (mutateOut) process.stdout.write(`${mutateOut}\n`);
-    if (mutateErr) process.stderr.write(`${mutateErr}\n`);
-    if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
-    try {
-      const rawCount = fs.readFileSync(path.join(latest, 'redactions-mutate.txt'), 'utf8').trim();
-      if (/^\d+$/.test(rawCount)) {
-        const parsed = Number(rawCount);
-        if (Number.isSafeInteger(parsed) && parsed >= 0) mutateRedactions = parsed;
+export function shouldSkipRoadmap(code) {
+  return code === 4 || code === 5;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then(() => {
+    if (process.argv.includes('--lint-only')) return;
+    if (process.exitCode === 4) return;
+    const latest = path.join(ROOT, 'evidence', 'latest');
+    let mutateRedactions = 'n/a';
+    let skipRoadmap = false;
+    if (process.exitCode === 0) {
+      const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
+      const mutateOut = safeText(mutations.stdout ?? '', null);
+      const mutateErr = safeText(mutations.stderr ?? '', null);
+      if (mutateOut) process.stdout.write(`${mutateOut}\n`);
+      if (mutateErr) process.stderr.write(`${mutateErr}\n`);
+      if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
+      skipRoadmap = shouldSkipRoadmap(process.exitCode);
+      try {
+        const rawCount = fs.readFileSync(path.join(latest, 'redactions-mutate.txt'), 'utf8').trim();
+        if (/^\d+$/.test(rawCount)) {
+          const parsed = Number(rawCount);
+          if (Number.isSafeInteger(parsed) && parsed >= 0) mutateRedactions = parsed;
+        }
+      } catch {
+        mutateRedactions = 'n/a';
       }
-    } catch {
-      mutateRedactions = 'n/a';
     }
-  }
 
-  const scanDirs = [];
-  if (runEvidenceDir && fs.existsSync(runEvidenceDir)) scanDirs.push(runEvidenceDir);
-  if (publishedLatest) scanDirs.push(latest);
-  for (const dir of scanDirs) {
+    const scanDirs = [];
+    if (runEvidenceDir && fs.existsSync(runEvidenceDir)) scanDirs.push(runEvidenceDir);
+    if (publishedLatest) scanDirs.push(latest);
+    for (const dir of scanDirs) {
+      try {
+        scanAndUpdateDir(dir);
+      } catch {
+        outputLine('SUR-17 FAIL: final evidence scan could not complete');
+        if (process.exitCode !== 4) process.exitCode = 1;
+      }
+    }
+
     try {
-      scanAndUpdateDir(dir);
+      const totalRedactions = evidenceRedactions + orderRedactions + (typeof mutateRedactions === 'number' ? mutateRedactions : 0);
+      const redactionsLine = `Redactions: ${totalRedactions} (lab ${evidenceRedactions}, order ${orderRedactions}, mutate ${mutateRedactions})`;
+      if (runEvidenceDir) rewriteSummaryRedactions(path.join(runEvidenceDir, 'SUMMARY.md'), redactionsLine);
+      if (publishedLatest) rewriteSummaryRedactions(path.join(latest, 'SUMMARY.md'), redactionsLine);
     } catch {
-      outputLine('SUR-17 FAIL: final evidence scan could not complete');
-      if (process.exitCode !== 4) process.exitCode = 1;
+      // Never fail or change process.exitCode when updating summary redaction counts.
     }
-  }
 
-  try {
-    const totalRedactions = evidenceRedactions + orderRedactions + (typeof mutateRedactions === 'number' ? mutateRedactions : 0);
-    const redactionsLine = `Redactions: ${totalRedactions} (lab ${evidenceRedactions}, order ${orderRedactions}, mutate ${mutateRedactions})`;
-    if (runEvidenceDir) rewriteSummaryRedactions(path.join(runEvidenceDir, 'SUMMARY.md'), redactionsLine);
-    if (publishedLatest) rewriteSummaryRedactions(path.join(latest, 'SUMMARY.md'), redactionsLine);
-  } catch {
-    // Never fail or change process.exitCode when updating summary redaction counts.
-  }
-
-  const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
-  process.stdout.write(roadmap.stdout ?? '');
-  process.stderr.write(roadmap.stderr ?? '');
-  if ((roadmap.error || roadmap.status !== 0) && process.exitCode === 0) process.exitCode = 1;
-}).catch((error) => {
-  outputLine(`FAIL: ${safeText(error.message, null)}`);
-  process.exitCode = 1;
-});
+    if (skipRoadmap) {
+      outputLine(`ROADMAP SKIPPED: mutate exited ${process.exitCode}`);
+    } else {
+      const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
+      process.stdout.write(roadmap.stdout ?? '');
+      process.stderr.write(roadmap.stderr ?? '');
+      if ((roadmap.error || roadmap.status !== 0) && process.exitCode === 0) process.exitCode = 1;
+    }
+  }).catch((error) => {
+    outputLine(`FAIL: ${safeText(error.message, null)}`);
+    process.exitCode = 1;
+  });
+}
