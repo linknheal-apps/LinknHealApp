@@ -6,7 +6,7 @@ Single source of truth for progress. Agents update this file in the same PR as t
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Cards A to Q are merged to main; main is at 9168af4 (PR #40).
+Cards A to S are merged to main; main is at 3c88938 (PR #42).
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
@@ -33,6 +33,8 @@ Cards A to Q are merged to main; main is at 9168af4 (PR #40).
 - PR #38 Card O: shared fail-closed TAP parser (ab2ae62)
 - PR #39 Card P: docs sync after Cards I-O (a0b325f)
 - PR #40 Card Q: redaction of secrets in evidence, INFRA_DOWN exits 3 (9168af4)
+- PR #41 Card R: STATUS.md synced for PR #39 and #40 (cfa9293)
+- PR #42 Card S: skip the roadmap step when mutate.mjs exits 4 or 5 (3c88938)
 
 ## Verified (with evidence)
 - PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
@@ -47,6 +49,7 @@ Cards A to Q are merged to main; main is at 9168af4 (PR #40).
 - share_entry is defined only in supabase/migrations/20261015100100_phase0_rls.sql.
 - MUT-02 mutated share_entry differs from the original only by the removed owner check (and its comment).
 - PR #40 Lab run 50230246448 succeeded; SUMMARY.md shows "Redactions: 0 (lab 0, order 0, mutate 0)"; MUT-01, MUT-02, MUT-03 all KILLED (from mutations.json); EXIT=3 measured locally on INFRA_DOWN with no SUR-17 FAIL line. Note: the redaction path when a secret is actually found is proven by safe-text.test.mjs (98/98 tests locally), not by that CI run.
+- PR #42 Lab run 50247385005: verdict PASS, MUT-01, MUT-02, MUT-03 KILLED, roadmap generated; script tests 100/100 (reported by the owner; not re-read from the artifact). The skip path (`shouldSkipRoadmap`) is proven by scripts/lab-roadmap-skip.test.mjs only, not by a CI run.
 
 ## Not verified
 - DIRTY (a mutant that fails to restore) has never been triggered in CI.
