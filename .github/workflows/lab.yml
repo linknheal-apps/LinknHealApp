@@ -37,6 +37,8 @@ jobs:
         run: node --test scripts/scan-evidence.test.mjs
       - name: Unit tests for TAP parser
         run: node --test scripts/lib/tap.test.mjs
+      - name: Unit tests for evidence redaction
+        run: node --test scripts/lib/safe-text.test.mjs
       - name: Run lab
         run: npm run lab
       - name: Add lab summary

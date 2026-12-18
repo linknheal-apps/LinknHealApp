@@ -203,3 +203,57 @@ test('SUR-16 runControl fails closed when b.sql emits malformed TAP', async () =
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test('SUR-16 redacts secrets in tap-reversed output while preserving raw parity parsing', async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sur16-redact-'));
+  const files = [path.join(temp, 'suite-a.sql')];
+  const normal = [{ id: 'SUR-16', status: 'pass', count: 1 }];
+  const bearerSecret = 'synthetic-bearer-secret-123';
+  const refreshSecret = 'synthetic-refresh-123';
+  const runDir = path.join(temp, 'run');
+  fs.mkdirSync(path.join(runDir, 'tap-reversed'), { recursive: true });
+  let markerExists = false;
+  const psql = async ({ sql, file }) => {
+    if (sql?.includes('json_agg')) return { status: 0, output: '[]' };
+    if (sql?.startsWith('drop schema')) { markerExists = false; return { status: 0, output: '' }; }
+    if (sql?.includes('to_regnamespace')) return { status: 0, output: 'true' };
+    if (file?.endsWith('suite-a.sql')) {
+      return {
+        status: 0,
+        output: `1..1\n# Authorization: Bearer ${bearerSecret}\n# refresh_token=${refreshSecret}\nok 1 - SUR-16 sample assertion\n`,
+      };
+    }
+    if (file?.endsWith('a.sql')) { markerExists = true; return { status: 0, output: '' }; }
+    if (file?.endsWith('b.sql')) {
+      return {
+        status: 0,
+        output: markerExists
+          ? '1..1\nnot ok 1 - SUR-16 scratch marker absent\n'
+          : '1..1\nok 1 - SUR-16 scratch marker absent\n',
+      };
+    }
+    return { status: 0, output: '' };
+  };
+
+  try {
+    const result = await evaluateOrderIndependence({
+      files,
+      normal,
+      beforeHash: policyHash([]),
+      dbUrl: 'postgresql://localhost/db',
+      isLocalHost: () => true,
+      psql,
+      runDir,
+    });
+    const writtenTap = fs.readFileSync(path.join(runDir, 'tap-reversed', 'suite-a.sql.tap'), 'utf8');
+    assert.equal(writtenTap.includes(bearerSecret), false);
+    assert.equal(writtenTap.includes(refreshSecret), false);
+    assert.match(writtenTap, /Authorization: Bearer \[REDACTED\]/);
+    assert.match(writtenTap, /refresh_token=\[REDACTED\]/);
+    assert.ok(result.redactions >= 1);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.parity, { compared: 1, differences: [] });
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

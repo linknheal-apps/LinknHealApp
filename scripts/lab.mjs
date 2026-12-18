@@ -8,11 +8,17 @@ import { scanAndQuarantine, scanEvidenceDir } from './scan-evidence.mjs';
 import { evaluateOrderIndependence, policyHash } from './order-independence.mjs';
 import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
 import { parseTap } from './lib/tap.mjs';
+import { safeText, redactText } from './lib/safe-text.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_DIR = path.join(ROOT, 'supabase', 'tests', 'lab');
 const EXPECTED_IDS = ['CTL-01', 'CTL-02', 'CTL-03', 'BASE-02', 'BASE-04', 'BASE-08', 'SUR-16', 'SUR-17'];
 const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+let evidenceRedactions = 0;
+let orderRedactions = 0;
+let runEvidenceDir = null;
+let publishedLatest = false;
+function persistText(value, dbUrl) { const r = redactText(value, dbUrl); evidenceRedactions += r.redactions; return r.text; }
 
 function outputLine(message) {
   process.stdout.write(`${message}\n`);
@@ -34,20 +40,6 @@ function run(command, args, options = {}) {
     env: options.env ?? process.env,
     maxBuffer: 8 * 1024 * 1024,
   });
-}
-
-function safeText(value, dbUrl) {
-  let result = String(value ?? '');
-  if (dbUrl) {
-    result = result.split(dbUrl).join('<database-url-redacted>');
-    try {
-      const password = new URL(dbUrl).password;
-      if (password) result = result.split(decodeURIComponent(password)).join('<redacted>');
-    } catch {
-      // The URL has already been rejected or will be reported as an infrastructure issue.
-    }
-  }
-  return result.trim();
 }
 
 function parseArgs(args) {
@@ -134,10 +126,49 @@ function evidenceContext() {
   const status = gitValue(['status', '--short'], 'git status unavailable');
   const diffStat = gitValue(['diff', '--stat'], 'git diff unavailable');
   const dirty = status.length > 0;
-  fs.writeFileSync(path.join(evidenceDir, 'versions.txt'), versions(), 'utf8');
-  fs.writeFileSync(path.join(evidenceDir, 'git-status.txt'), `git status --short\n${status}\n\ngit diff --stat\n${diffStat}\n`, 'utf8');
+  fs.writeFileSync(path.join(evidenceDir, 'versions.txt'), persistText(versions(), null), 'utf8');
+  fs.writeFileSync(path.join(evidenceDir, 'git-status.txt'), persistText(`git status --short\n${status}\n\ngit diff --stat\n${diffStat}\n`, null), 'utf8');
 
   return { runAt, gitSha, evidenceDir, dirty };
+}
+
+function scanAndUpdateDir(dir) {
+  const finalScan = scanAndQuarantine(dir);
+  if (finalScan.ok) return;
+
+  const resultsPath = path.join(dir, 'results.json');
+  if (fs.existsSync(resultsPath)) {
+    const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
+    const sur17 = results.tests.find((test) => test.id === 'SUR-17');
+    if (sur17) sur17.status = 'fail';
+    else results.tests.push({ id: 'SUR-17', status: 'fail' });
+    results.verdict = 'FAIL';
+    fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2) + '\n', 'utf8');
+  }
+
+  const summaryPath = path.join(dir, 'SUMMARY.md');
+  if (fs.existsSync(summaryPath)) {
+    const summary = fs.readFileSync(summaryPath, 'utf8');
+    const revised = summary
+      .replace(/^# Lab run: .*$/m, '# Lab run: FAIL')
+      .replace(/^\| SUR-17 \|[^\n]*$/m, (row) => row.replace(/\| (?:pass|fail|incomplete) \|/, '| fail |'))
+      .replace(/^Verdict: .*$/m, 'Verdict: FAIL');
+    fs.writeFileSync(summaryPath, revised, 'utf8');
+  }
+
+  for (const file of finalScan.files) {
+    for (const hit of file.hits) outputLine('SUR-17 HIT: ' + file.file + ':' + hit.line + ': ' + hit.label);
+  }
+  if (process.exitCode !== 4) process.exitCode = 1;
+}
+
+function rewriteSummaryRedactions(summaryPath, redactionsLine) {
+  if (!fs.existsSync(summaryPath)) return;
+  const summary = fs.readFileSync(summaryPath, 'utf8');
+  const updated = /^Redactions: .*$/m.test(summary)
+    ? summary.replace(/^Redactions: .*$/m, redactionsLine)
+    : summary.replace(/^Verdict:/m, `${redactionsLine}\nVerdict:`);
+  fs.writeFileSync(summaryPath, updated, 'utf8');
 }
 
 function writeEvidence(context, { verdict, tests, assertionCounts, publishLatest = true }) {
@@ -165,6 +196,7 @@ function writeEvidence(context, { verdict, tests, assertionCounts, publishLatest
     '|---|---|---:|',
     rows,
     '',
+    'Redactions: 0 (lab 0, order 0, mutate n/a)',
     `Verdict: ${verdict}`,
     ...(context.dirty ? ['', 'DIRTY: git status was not clean at run start.'] : []),
     '',
@@ -175,6 +207,7 @@ function writeEvidence(context, { verdict, tests, assertionCounts, publishLatest
     const latest = path.join(ROOT, 'evidence', 'latest');
     fs.rmSync(latest, { recursive: true, force: true });
     fs.cpSync(context.evidenceDir, latest, { recursive: true });
+    publishedLatest = true;
   }
   return context.evidenceDir;
 }
@@ -211,6 +244,10 @@ function psqlPreflight(dbUrl) {
 }
 
 async function main() {
+  evidenceRedactions = 0;
+  orderRedactions = 0;
+  runEvidenceDir = null;
+  publishedLatest = false;
   let args;
   try {
     args = parseArgs(process.argv.slice(2));
@@ -246,6 +283,7 @@ async function main() {
 
   const preflight = psqlPreflight(safeDbUrl);
   const context = evidenceContext();
+  runEvidenceDir = context.evidenceDir;
   if (!preflight.ok) {
     const verdict = 'INFRA_DOWN';
     writeEvidence(context, { verdict, tests: [{ id: 'SUR-16', status: 'fail' }], assertionCounts: {} });
@@ -281,7 +319,7 @@ async function main() {
     const name = path.basename(file);
     const result = run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', safeDbUrl, '-f', file], { timeout: 120_000, env: buildSafeChildEnv() });
     const raw = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-    fs.writeFileSync(path.join(context.evidenceDir, 'tap', `${name}.tap`), raw, 'utf8');
+    fs.writeFileSync(path.join(context.evidenceDir, 'tap', `${name}.tap`), persistText(raw, safeDbUrl), 'utf8');
     const parsed = parseTap(raw, { exitCode: result.status, requireTestId: true });
     if (parsed.issues.length) {
       incomplete = true;
@@ -313,6 +351,7 @@ async function main() {
   if (baselineGreen && beforeHash) {
     fs.mkdirSync(path.join(context.evidenceDir, 'tap-reversed'), { recursive: true });
     orderResult = await evaluateOrderIndependence({ files: checked.files, normal: normalRows, beforeHash, dbUrl: safeDbUrl, isLocalHost: (value) => validateDbUrl(value).ok, psql, runDir: context.evidenceDir });
+    orderRedactions = orderResult.redactions ?? 0;
   } else {
     const names = checked.files.map((file) => path.basename(file));
     orderResult = { ok: false, reasons: [!baselineGreen ? 'normal baseline is not green' : 'initial pg_policy fingerprint unavailable'], parity: { compared: 0, differences: [] }, files: names, reversedFiles: [...names].reverse(), beforeHash, afterNormalHash: null, afterReversedHash: null, control: { detected: false } };
@@ -355,41 +394,45 @@ async function main() {
 main().then(() => {
   if (process.argv.includes('--lint-only')) return;
   if (process.exitCode === 4) return;
+  const latest = path.join(ROOT, 'evidence', 'latest');
+  let mutateRedactions = 'n/a';
   if (process.exitCode === 0) {
     const mutations = run(process.execPath, [path.join(ROOT, 'scripts', 'mutate.mjs')], { timeout: 600_000 });
-    process.stdout.write(mutations.stdout ?? '');
-    process.stderr.write(mutations.stderr ?? '');
+    const mutateOut = safeText(mutations.stdout ?? '', null);
+    const mutateErr = safeText(mutations.stderr ?? '', null);
+    if (mutateOut) process.stdout.write(`${mutateOut}\n`);
+    if (mutateErr) process.stderr.write(`${mutateErr}\n`);
     if (mutations.error || mutations.status !== 0) process.exitCode = mutations.status ?? 1;
+    try {
+      const rawCount = fs.readFileSync(path.join(latest, 'redactions-mutate.txt'), 'utf8').trim();
+      if (/^\d+$/.test(rawCount)) {
+        const parsed = Number(rawCount);
+        if (Number.isSafeInteger(parsed) && parsed >= 0) mutateRedactions = parsed;
+      }
+    } catch {
+      mutateRedactions = 'n/a';
+    }
   }
 
-  const latest = path.join(ROOT, 'evidence', 'latest');
-  try {
-    const finalScan = scanAndQuarantine(latest);
-    if (!finalScan.ok) {
-      const resultsPath = path.join(latest, 'results.json');
-      const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
-      const sur17 = results.tests.find((test) => test.id === 'SUR-17');
-      if (sur17) sur17.status = 'fail';
-      else results.tests.push({ id: 'SUR-17', status: 'fail' });
-      results.verdict = 'FAIL';
-      fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2) + '\n', 'utf8');
-
-      const summaryPath = path.join(latest, 'SUMMARY.md');
-      const summary = fs.readFileSync(summaryPath, 'utf8');
-      const revised = summary
-        .replace(/^# Lab run: .*$/m, '# Lab run: FAIL')
-        .replace(/^\| SUR-17 \|[^\n]*$/m, (row) => row.replace(/\| (?:pass|fail|incomplete) \|/, '| fail |'))
-        .replace(/^Verdict: .*$/m, 'Verdict: FAIL');
-      fs.writeFileSync(summaryPath, revised, 'utf8');
-
-      for (const file of finalScan.files) {
-        for (const hit of file.hits) outputLine('SUR-17 HIT: ' + file.file + ':' + hit.line + ': ' + hit.label);
-      }
+  const scanDirs = [];
+  if (runEvidenceDir && fs.existsSync(runEvidenceDir)) scanDirs.push(runEvidenceDir);
+  if (publishedLatest) scanDirs.push(latest);
+  for (const dir of scanDirs) {
+    try {
+      scanAndUpdateDir(dir);
+    } catch {
+      outputLine('SUR-17 FAIL: final evidence scan could not complete');
       if (process.exitCode !== 4) process.exitCode = 1;
     }
+  }
+
+  try {
+    const totalRedactions = evidenceRedactions + orderRedactions + (typeof mutateRedactions === 'number' ? mutateRedactions : 0);
+    const redactionsLine = `Redactions: ${totalRedactions} (lab ${evidenceRedactions}, order ${orderRedactions}, mutate ${mutateRedactions})`;
+    if (runEvidenceDir) rewriteSummaryRedactions(path.join(runEvidenceDir, 'SUMMARY.md'), redactionsLine);
+    if (publishedLatest) rewriteSummaryRedactions(path.join(latest, 'SUMMARY.md'), redactionsLine);
   } catch {
-    outputLine('SUR-17 FAIL: final evidence scan could not complete');
-    if (process.exitCode !== 4) process.exitCode = 1;
+    // Never fail or change process.exitCode when updating summary redaction counts.
   }
 
   const roadmap = run(process.execPath, [path.join(ROOT, 'scripts', 'lab-roadmap.mjs')]);
