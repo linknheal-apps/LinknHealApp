@@ -67,11 +67,10 @@ Cards A to Q are merged to main; main is at 9168af4 (PR #40).
 ## Next
 1. Decide the spec updates (DIRTY, MASKED, BASELINE).
 2. Review the remaining side items and unverified checks.
-3. Card S: mutate.mjs exit code 4 does not stop the roadmap step.
 
 ## Open items / known gaps
 - `safeText` is now applied in lab, order-independence and mutate; application to raw TAP and snapshot writes is UNPROVEN until someone reads the code.
-- `mutate.mjs` exit code 4 does not stop the roadmap step.
+- `mutate.mjs` exits 4 (REFUSED non-local DB) and 5 (DIRTY) now skip the roadmap step (Card S); proven by unit test, not by a CI run.
 - BASE-12 waits for the twin helper.
 - `docs/adversarial-lab.md` is a design doc that differs from the implementation in places (for example, `app-map.yaml` vs `app-map.lab.json`); handle it in a separate card.
 
