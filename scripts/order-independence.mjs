@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseTap } from './lib/tap.mjs';
+import { redactText } from './lib/safe-text.mjs';
 
 export function reverseOrder(files) {
   return [...files].reverse();
@@ -83,6 +84,7 @@ export async function runControl({ psql, tmpRoot = os.tmpdir() }) {
 }
 
 export async function evaluateOrderIndependence({ files, normal, beforeHash, dbUrl, isLocalHost, psql, runDir }) {
+  let redactions = 0;
   const reversedFiles = reverseOrder(files);
   const order = (list) => list.map((file) => path.basename(file));
   const reasons = [];
@@ -104,6 +106,7 @@ export async function evaluateOrderIndependence({ files, normal, beforeHash, dbU
       afterNormalHash: null,
       afterReversedHash: null,
       control: { detected: false },
+      redactions,
     };
   }
   try {
@@ -112,7 +115,9 @@ export async function evaluateOrderIndependence({ files, normal, beforeHash, dbU
       const result = await psql({ file });
       const parsed = parseTap(result.output ?? '', { exitCode: result.status, requireTestId: true });
       if (!parsed.valid) reversedOk = false;
-      fs.writeFileSync(path.join(runDir, 'tap-reversed', path.basename(file) + '.tap'), result.output ?? '', 'utf8');
+      const redacted = redactText(result.output ?? '', dbUrl);
+      redactions += redacted.redactions;
+      fs.writeFileSync(path.join(runDir, 'tap-reversed', path.basename(file) + '.tap'), redacted.text, 'utf8');
       for (const assertion of parsed.assertions) {
         const id = assertion.name.match(/^[A-Z]{2,5}-\d{2}[a-z]?/)?.[0];
         if (!id) { reversedOk = false; continue; }
@@ -132,5 +137,5 @@ export async function evaluateOrderIndependence({ files, normal, beforeHash, dbU
   if (isLocalHost(dbUrl)) control = await runControl({ psql });
   if (!control.detected) reasons.push('scratch order-dependence control not detected or cleanup failed');
   fs.writeFileSync(path.join(runDir, 'order.txt'), `normal=${order(files).join(',')}\nreversed=${order(reversedFiles).join(',')}\npolicy before=${beforeHash ?? 'unavailable'} normal=${afterNormalHash ?? 'unavailable'} reversed=${afterReversedHash ?? 'unavailable'}\ncontrol B,A=${control.ba} A,B=${control.ab} cleanup=${control.cleanupVerified}\n`, 'utf8');
-  return { ok: reasons.length === 0, reasons, parity, files: order(files), reversedFiles: order(reversedFiles), beforeHash, afterNormalHash, afterReversedHash, control };
+  return { ok: reasons.length === 0, reasons, parity, files: order(files), reversedFiles: order(reversedFiles), beforeHash, afterNormalHash, afterReversedHash, control, redactions };
 }

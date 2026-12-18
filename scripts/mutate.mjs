@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkBaseline, classifyAttack, parseTap, restoredGreen, snapshotsMatch } from './lib/mutant-logic.mjs';
 import { buildSafeChildEnv, validateDbUrl } from './lib/db-url.mjs';
+import { redactText } from './lib/safe-text.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAB_FILE = path.join(ROOT, 'supabase', 'tests', 'lab', '10_thin_slice.test.sql');
@@ -13,6 +14,17 @@ const DEFAULT_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 let DB_URL;
 const OUT_DIR = path.join(ROOT, 'evidence', 'latest');
 const SNAP_DIR = path.join(OUT_DIR, 'mutant-snapshots');
+let redactionCount = 0;
+let jsonRedactions = 0;
+
+process.on('exit', () => {
+  try {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    fs.writeFileSync(path.join(OUT_DIR, 'redactions-mutate.txt'), `${redactionCount + jsonRedactions}\n`, 'utf8');
+  } catch {
+    // Best-effort sidecar write on exit.
+  }
+});
 
 function psql(args, input) {
   return spawnSync('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-q', '-t', '-A', '-d', DB_URL, ...args], {
@@ -60,12 +72,16 @@ function restoreFunction(definition) {
 }
 
 function save(name, content) {
-  fs.writeFileSync(path.join(SNAP_DIR, name), `${content}\n`, 'utf8');
+  const result = redactText(String(content), DB_URL);
+  redactionCount += result.redactions;
+  fs.writeFileSync(path.join(SNAP_DIR, name), `${result.text}\n`, 'utf8');
 }
 
 function record(rows) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(path.join(OUT_DIR, 'mutations.json'), `${JSON.stringify({ mutations: rows }, null, 2)}\n`, 'utf8');
+  const result = redactText(JSON.stringify({ mutations: rows }, null, 2), DB_URL);
+  jsonRedactions = result.redactions;
+  fs.writeFileSync(path.join(OUT_DIR, 'mutations.json'), `${result.text}\n`, 'utf8');
 }
 
 function restorePolicy(snapshot) {
