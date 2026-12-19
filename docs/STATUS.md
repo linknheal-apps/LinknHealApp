@@ -6,7 +6,7 @@ Single source of truth for progress. Agents update this file in the same PR as t
 Every claim needs evidence (run id, commit, or raw output). Without evidence, mark it UNPROVEN.
 
 ## Now
-Cards A to S are merged to main; main is at 3c88938 (PR #42).
+Cards A to T are merged to main (last: PR #43, Card T). STATUS.md can lag one docs PR behind main by design; run `git log --oneline -1` for the exact hash.
 
 ## Lab cast
 - `npm run lab` and `supabase test db` both run the SQL files under `supabase/tests/lab/`.
@@ -35,6 +35,7 @@ Cards A to S are merged to main; main is at 3c88938 (PR #42).
 - PR #40 Card Q: redaction of secrets in evidence, INFRA_DOWN exits 3 (9168af4)
 - PR #41 Card R: STATUS.md synced for PR #39 and #40 (cfa9293)
 - PR #42 Card S: skip the roadmap step when mutate.mjs exits 4 or 5 (3c88938)
+- PR #43 Card T: STATUS.md synced with main 3c88938 (cad29f6)
 
 ## Verified (with evidence)
 - PR #23 Lab run (log read by the owner and pasted): PASS; MUT-01 KILLED (8 assertions flipped: BASE-02 and BASE-04); MUT-02 KILLED (2 assertions flipped: BASE-08); roadmap line "claimed 2/16, verified by CI 1/16, blocked 4, Evidence fresh: true".
@@ -68,16 +69,22 @@ Cards A to S are merged to main; main is at 3c88938 (PR #42).
 - 01_meta.test.sql prints WARN "plan not countable (set-returning assertion)" by design; pg_prove checks it at run time.
 
 ## Next
-1. Decide the spec updates (DIRTY, MASKED, BASELINE).
-2. Review the remaining side items and unverified checks.
+1. Clean old worktrees and merged branches. The owner checks each Antigravity random-named worktree before it is removed.
+2. Read the code to settle whether `safeText` covers raw TAP and snapshot writes (read-only task).
+3. BASE-12 twin helper (L-05): High tier, needs an approved plan first. Do not start without one.
+4. Owner decides the spec updates (DIRTY, MASKED, BASELINE).
+5. Review the remaining side items and unverified checks.
 
 ## Open items / known gaps
 - `safeText` is now applied in lab, order-independence and mutate; application to raw TAP and snapshot writes is UNPROVEN until someone reads the code.
 - `mutate.mjs` exits 4 (REFUSED non-local DB) and 5 (DIRTY) now skip the roadmap step (Card S); proven by unit test, not by a CI run.
 - BASE-12 waits for the twin helper.
 - `docs/adversarial-lab.md` is a design doc that differs from the implementation in places (for example, `app-map.yaml` vs `app-map.lab.json`); handle it in a separate card.
+- `AGENTS.md` still says it lives at `docs/ai-studio-instructions.md` (line 3) and lists `HANDOFF.md` in the source-of-truth order (it is not in the repo). Owner decides the fix in a separate card.
 
 ## How to continue (for any agent or ChatGPT)
 - Local machine has no psql: npm run lab stops with INFRA_DOWN. Run the Lab through GitHub Actions (Lab workflow: PR or manual run).
 - main is protected: changes only through a pull request. Required check: pgtap.
 - Read this file first. Do not trust summaries over raw logs.
+- The lab roadmap is generated and not committed. To see it, download the artifact of the latest Lab run on main (`gh run download`) or read the Lab run summary.
+- First message for a new agent chat: "Read AGENTS.md and docs/STATUS.md. Do not start work until I give you a task card."
